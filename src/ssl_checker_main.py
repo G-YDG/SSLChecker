@@ -394,6 +394,13 @@ class ssl_checker_main:
         config["last_check_time"] = summary["check_time"]
         self._save_config(config)
 
+        # 发送钉钉通知（即将过期或已过期时）
+        dt_cfg = config.get("dingtalk", {})
+        if dt_cfg.get("enabled") and dt_cfg.get("webhook"):
+            attention = [r for r in results if r.status in ("即将过期", "已过期")]
+            if attention:
+                send_dingtalk(dt_cfg["webhook"], dt_cfg.get("secret"), results)
+
         return {"status": True, "msg": "检查完成", "data": cache}
 
     def GetResults(self, get):
