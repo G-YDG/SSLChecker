@@ -1,0 +1,572 @@
+<style>
+    .ssl-plugin { padding: 15px; }
+    .ssl-tabs { display: flex; border-bottom: 2px solid #eee; margin-bottom: 20px; }
+    .ssl-tabs span {
+        padding: 8px 20px; cursor: pointer; font-size: 14px;
+        border-bottom: 2px solid transparent; margin-bottom: -2px; color: #666;
+    }
+    .ssl-tabs span.active { color: #20a53a; border-bottom-color: #20a53a; font-weight: bold; }
+    .ssl-tabs span:hover { color: #20a53a; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .ssl-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px; }
+    .ssl-toolbar .btns { display: flex; gap: 10px; }
+    .ssl-toolbar .info { color: #999; font-size: 13px; }
+
+    .ssl-summary {
+        display: flex; gap: 20px; padding: 12px 15px; background: #f8f9fa;
+        border-radius: 4px; margin-bottom: 15px; font-size: 14px;
+    }
+    .ssl-summary .item { display: flex; align-items: center; gap: 5px; }
+    .ssl-summary .num { font-weight: bold; font-size: 16px; }
+    .ssl-summary .num.green { color: #20a53a; }
+    .ssl-summary .num.orange { color: #f39c12; }
+    .ssl-summary .num.red { color: #e74c3c; }
+    .ssl-summary .num.gray { color: #999; }
+
+    .ssl-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .ssl-table th {
+        background: #f8f9fa; padding: 10px 12px; text-align: left;
+        border-bottom: 2px solid #eee; font-weight: bold; color: #333; white-space: nowrap;
+    }
+    .ssl-table td { padding: 9px 12px; border-bottom: 1px solid #f0f0f0; color: #555; white-space: nowrap; }
+    .ssl-table tr:hover td { background: #f8f9fa; }
+    .ssl-table .status-valid { color: #20a53a; font-weight: bold; }
+    .ssl-table .status-expiring { color: #f39c12; font-weight: bold; }
+    .ssl-table .status-expired { color: #e74c3c; font-weight: bold; }
+    .ssl-table .status-error { color: #e74c3c; }
+    .ssl-table .domain-cell { font-weight: 500; color: #333; white-space: nowrap; cursor: pointer; }
+    .ssl-table .domain-cell:hover { color: #20a53a; text-decoration: underline; }
+    .ssl-table .error-cell { color: #999; font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+    .ssl-table .error-cell:hover { color: #20a53a; text-decoration: underline; }
+
+    .ssl-form { max-width: 600px; }
+    .ssl-form .form-row { margin-bottom: 15px; }
+    .ssl-form label { display: block; margin-bottom: 5px; font-weight: bold; color: #333; font-size: 14px; }
+    .ssl-form label .tip { font-weight: normal; color: #999; font-size: 12px; margin-left: 8px; }
+    .ssl-form input[type="text"], .ssl-form input[type="number"] {
+        width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 3px;
+        font-size: 14px; box-sizing: border-box;
+    }
+    .ssl-form select {
+        padding: 8px 10px; border: 1px solid #ddd; border-radius: 3px; font-size: 14px;
+    }
+    .ssl-form .form-btns { margin-top: 20px; display: flex; gap: 10px; }
+
+    .ssl-switch { position: relative; display: inline-block; width: 44px; height: 22px; }
+    .ssl-switch input { opacity: 0; width: 0; height: 0; }
+    .ssl-switch .slider {
+        position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+        background: #ccc; border-radius: 22px; transition: .3s;
+    }
+    .ssl-switch .slider:before {
+        position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px;
+        background: white; border-radius: 50%; transition: .3s;
+    }
+    .ssl-switch input:checked + .slider { background: #20a53a; }
+    .ssl-switch input:checked + .slider:before { transform: translateX(22px); }
+
+    .ssl-domains-editor {
+        width: 100%; height: 450px; font-family: Consolas, Monaco, 'Courier New', monospace;
+        font-size: 13px; line-height: 1.6; padding: 10px; border: 1px solid #ddd;
+        border-radius: 3px; resize: vertical; box-sizing: border-box;
+        overflow-y: auto;
+    }
+
+    .ssl-filter { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .filter-btn {
+        padding: 4px 14px; border: 1px solid #ddd; border-radius: 15px; cursor: pointer;
+        font-size: 13px; color: #666; background: #fff; transition: .2s; display: inline-block;
+    }
+    .filter-btn:hover { border-color: #20a53a; color: #20a53a; }
+    .filter-btn.active { background: #20a53a; color: #fff; border-color: #20a53a; }
+
+    #results-container {
+        max-height: 520px; overflow: auto; border: 1px solid #eee; border-radius: 4px;
+    }
+    #results-container .ssl-table thead th { position: sticky; top: 0; z-index: 1; }
+
+    .ssl-empty { text-align: center; padding: 60px 20px; color: #999; height: 500px; }
+    .ssl-empty .icon { font-size: 48px; margin-bottom: 15px; }
+    .ssl-empty .text { font-size: 14px; }
+
+    .btn-green {
+        background: #20a53a; color: #fff; border: none; padding: 8px 20px;
+        border-radius: 3px; cursor: pointer; font-size: 14px;
+    }
+    .btn-green:hover { background: #1a8f31; }
+    .btn-default {
+        background: #fff; color: #333; border: 1px solid #ddd; padding: 8px 20px;
+        border-radius: 3px; cursor: pointer; font-size: 14px;
+    }
+    .btn-default:hover { background: #f5f5f5; }
+</style>
+
+<div class="ssl-plugin">
+    <!-- Tab 导航 -->
+    <div class="ssl-tabs" id="ssl-tabs">
+        <span class="active" data-tab="check">证书检查</span>
+        <span data-tab="domains">域名管理</span>
+        <span data-tab="dingtalk">钉钉通知</span>
+        <span data-tab="cron">定时任务</span>
+        <span data-tab="settings">高级设置</span>
+    </div>
+
+    <!-- Tab 1: 证书检查 -->
+    <div class="tab-panel active" id="tab-check">
+        <div class="ssl-toolbar">
+            <div class="btns">
+                <button class="btn-green" onclick="sslRunCheck()">立即检查</button>
+                <button class="btn-default" id="btn-export-csv" onclick="sslExportCsv()" style="display:none;">导出结果</button>
+                <button class="btn-default" id="btn-clear" onclick="sslClearResults()" style="display:none;">清除结果</button>
+            </div>
+            <div class="info" id="last-check-time">暂无检查记录</div>
+        </div>
+        <div class="ssl-summary" id="check-summary" style="display:none;">
+            <div class="item">共 <span class="num" id="s-total">0</span> 个域名</div>
+            <div class="item">有效 <span class="num green" id="s-valid">0</span></div>
+            <div class="item">即将过期 <span class="num orange" id="s-expiring">0</span></div>
+            <div class="item">已过期 <span class="num red" id="s-expired">0</span></div>
+            <div class="item">错误 <span class="num gray" id="s-error">0</span></div>
+        </div>
+        <div class="ssl-filter" id="status-filter" style="display:none;">
+            <span class="filter-btn active" data-filter="all">全部</span>
+            <span class="filter-btn" data-filter="有效">✅ 有效</span>
+            <span class="filter-btn" data-filter="即将过期">🟡 即将过期</span>
+            <span class="filter-btn" data-filter="已过期">🔴 已过期</span>
+            <span class="filter-btn" data-filter="错误">⚠️ 错误</span>
+        </div>
+        <div id="results-container">
+            <div class="ssl-empty">
+                <div class="icon">🔒</div>
+                <div class="text">点击「立即检查」开始检查域名证书状态</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 2: 域名管理 -->
+    <div class="tab-panel" id="tab-domains">
+        <div style="margin-bottom:10px;color:#666;font-size:13px;">
+            每行一个域名，以 <code>#</code> 开头的行为注释，支持自定义端口（如 <code>example.com:8443</code>）
+        </div>
+        <textarea class="ssl-domains-editor" id="domains-textarea"></textarea>
+        <div style="margin-top:15px;">
+            <button class="btn-green" onclick="sslSaveDomains()">保存域名列表</button>
+        </div>
+    </div>
+
+    <!-- Tab 3: 钉钉通知 -->
+    <div class="tab-panel" id="tab-dingtalk">
+        <div class="ssl-form">
+            <div class="form-row">
+                <label>启用钉钉通知</label>
+                <label class="ssl-switch">
+                    <input type="checkbox" id="dt-enabled">
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="form-row">
+                <label>Webhook 地址 <span class="tip">钉钉机器人的 Webhook URL</span></label>
+                <input type="text" id="dt-webhook" placeholder="https://oapi.dingtalk.com/robot/send?access_token=xxx">
+            </div>
+            <div class="form-row">
+                <label>加签密钥 <span class="tip">钉钉机器人的 Secret（以 SEC 开头）</span></label>
+                <input type="text" id="dt-secret" placeholder="SECxxxxxxxxxxxxxxxxxxxxxxxx">
+            </div>
+            <div class="form-btns">
+                <button class="btn-green" onclick="sslSaveDingtalk()">保存配置</button>
+                <button class="btn-default" onclick="sslTestDingtalk()">发送测试通知</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 4: 定时任务 -->
+    <div class="tab-panel" id="tab-cron">
+        <div class="ssl-form">
+            <div class="form-row">
+                <label>启用定时检查</label>
+                <label class="ssl-switch">
+                    <input type="checkbox" id="cron-enabled">
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="form-row">
+                <label>检查频率</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <span class="filter-btn cron-preset active" data-cron="0 */1 * * *">每小时</span>
+                    <span class="filter-btn cron-preset" data-cron="0 10 * * *">每天 10:00</span>
+                    <span class="filter-btn cron-preset" data-cron="0 10 * * 1">每周一 10:00</span>
+                    <span class="filter-btn cron-preset" data-cron="0 10 1 * *">每月1号 10:00</span>
+                    <span class="filter-btn cron-preset" data-cron="custom">自定义</span>
+                </div>
+            </div>
+            <div class="form-row" id="cron-custom-row" style="display:none;">
+                <label>Cron 表达式 <span class="tip">格式：分 时 日 月 周</span></label>
+                <input type="text" id="cron-expression" placeholder="0 */1 * * *" style="width:260px;font-family:Consolas,Monaco,monospace;">
+            </div>
+            <div style="margin-top:10px;color:#999;font-size:13px;">
+                开启后将自动定时检查所有域名证书，如有即将过期或已过期的域名，会通过钉钉发送告警通知。
+            </div>
+            <div class="form-btns">
+                <button class="btn-green" onclick="sslSaveCron()">保存定时任务</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 5: 高级设置 -->
+    <div class="tab-panel" id="tab-settings">
+        <div class="ssl-form">
+            <div class="form-row">
+                <label>连接超时 <span class="tip">单位：秒</span></label>
+                <input type="number" id="cfg-timeout" value="10" min="1" max="60" style="width:100px;">
+            </div>
+            <div class="form-row">
+                <label>即将过期警告天数 <span class="tip">剩余天数 ≤ 该值时标记为「即将过期」</span></label>
+                <input type="number" id="cfg-warn-days" value="30" min="1" max="365" style="width:100px;">
+            </div>
+            <div class="form-row">
+                <label>最大并发数 <span class="tip">同时检查的域名数量</span></label>
+                <input type="number" id="cfg-workers" value="10" min="1" max="50" style="width:100px;">
+            </div>
+            <div class="form-btns">
+                <button class="btn-green" onclick="sslSaveSettings()">保存设置</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ============ 工具函数 ============
+
+var _sslResultsCache = null; // 缓存检查结果用于筛选
+var _sslCurrentFilter = 'all';
+
+function sslApi(method, params, callback) {
+    $.post('/plugin?action=a&name=ssl_checker&s=' + method, params, function(res) {
+        if (typeof res === 'string') {
+            try { res = JSON.parse(res); } catch(e) {}
+        }
+        callback(res);
+    });
+}
+
+// ============ Tab 切换 ============
+
+$('#ssl-tabs span').click(function() {
+    var tab = $(this).data('tab');
+    $('#ssl-tabs span').removeClass('active');
+    $(this).addClass('active');
+    $('.tab-panel').removeClass('active');
+    $('#tab-' + tab).addClass('active');
+
+    // 切换到对应 tab 时加载数据
+    if (tab === 'domains') sslLoadDomains();
+    if (tab === 'dingtalk' || tab === 'cron' || tab === 'settings') sslLoadConfig();
+});
+
+// ============ Tab 1: 证书检查 ============
+
+function sslRunCheck() {
+    var loadIdx = layer.msg('正在检查证书，请稍候...', {icon: 16, time: 0, shade: 0.3});
+    sslApi('CheckAll', {}, function(res) {
+        layer.close(loadIdx);
+        if (res.status) {
+            sslRenderResults(res.data);
+            layer.msg('检查完成', {icon: 1});
+        } else {
+            layer.msg(res.msg, {icon: 2});
+        }
+    });
+}
+
+function sslRenderResults(data) {
+    var s = data.summary;
+    var results = data.results;
+    _sslResultsCache = data;
+
+    // 汇总
+    $('#check-summary').show();
+    $('#status-filter').show();
+    $('#btn-export-csv').show();
+    $('#btn-clear').show();
+    $('#s-total').text(s.total);
+    $('#s-valid').text(s.valid);
+    $('#s-expiring').text(s.expiring);
+    $('#s-expired').text(s.expired);
+    $('#s-error').text(s.error);
+    $('#last-check-time').text('上次检查: ' + s.check_time);
+
+    if (!results || results.length === 0) {
+        $('#results-container').html('<div class="ssl-empty"><div class="text">暂无数据</div></div>');
+        return;
+    }
+
+    // 按当前筛选条件过滤
+    var filtered = results;
+    if (_sslCurrentFilter !== 'all') {
+        filtered = [];
+        for (var i = 0; i < results.length; i++) {
+            if (results[i].status === _sslCurrentFilter) filtered.push(results[i]);
+        }
+    }
+
+    if (filtered.length === 0) {
+        $('#results-container').html('<div class="ssl-empty"><div class="text">没有符合筛选条件的记录</div></div>');
+        return;
+    }
+
+    // 表格
+    var html = '<table class="ssl-table"><thead><tr>' +
+        '<th>域名</th><th>状态</th><th>剩余天数</th>' +
+        '<th>过期时间</th><th>备注</th><th>主体</th><th>颁发者</th>' +
+        '</tr></thead><tbody>';
+
+    for (var i = 0; i < filtered.length; i++) {
+        var r = filtered[i];
+        var cls = '';
+        if (r.status === '有效') cls = 'status-valid';
+        else if (r.status === '即将过期') cls = 'status-expiring';
+        else if (r.status === '已过期') cls = 'status-expired';
+        else if (r.status === '错误') cls = 'status-error';
+
+        var expireDate = r.valid_until ? r.valid_until.substring(0, 10) : 'N/A';
+        var daysLeft = (r.days_remaining !== null && r.days_remaining !== '') ? r.days_remaining : 'N/A';
+
+        html += '<tr>' +
+            '<td class="domain-cell">' + r.domain + '</td>' +
+            '<td class="' + cls + '">' + r.status + '</td>' +
+            '<td>' + daysLeft + '</td>' +
+            '<td>' + expireDate + '</td>' +
+            '<td class="error-cell" title="' + (r.error || '') + '">' + (r.error || '-') + '</td>' +
+            '<td>' + (r.subject || 'N/A') + '</td>' +
+            '<td>' + (r.issuer || 'N/A') + '</td>' +
+            '</tr>';
+    }
+    html += '</tbody></table>';
+    $('#results-container').html(html);
+}
+
+// 筛选按钮点击
+$('#status-filter').on('click', '.filter-btn', function() {
+    $('#status-filter .filter-btn').removeClass('active');
+    $(this).addClass('active');
+    _sslCurrentFilter = $(this).data('filter');
+    if (_sslResultsCache) sslRenderResults(_sslResultsCache);
+});
+
+// 点击域名或备注列复制内容
+$('#results-container').on('click', '.domain-cell, .error-cell', function() {
+    var text = $(this).text().trim();
+    if (!text || text === '-' || text === 'N/A') return;
+    var textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    try {
+        document.execCommand('copy');
+        layer.msg('已复制: ' + text, {icon: 1, time: 1500});
+    } catch(e) {
+        layer.msg('复制失败', {icon: 2});
+    }
+    document.body.removeChild(textarea);
+});
+
+function sslExportCsv() {
+    if (!_sslResultsCache || !_sslResultsCache.results) {
+        layer.msg('暂无数据可导出', {icon: 2});
+        return;
+    }
+    var results = _sslResultsCache.results;
+    // 按当前筛选条件过滤
+    if (_sslCurrentFilter !== 'all') {
+        var filtered = [];
+        for (var i = 0; i < results.length; i++) {
+            if (results[i].status === _sslCurrentFilter) filtered.push(results[i]);
+        }
+        results = filtered;
+    }
+    if (results.length === 0) {
+        layer.msg('当前筛选条件下无数据可导出', {icon: 2});
+        return;
+    }
+    // 生成 CSV
+    var csv = '域名,状态,剩余天数,过期时间,备注,主体,颁发者\n';
+    for (var i = 0; i < results.length; i++) {
+        var r = results[i];
+        var expireDate = r.valid_until ? r.valid_until.substring(0, 10) : '';
+        var daysLeft = (r.days_remaining !== null && r.days_remaining !== '') ? r.days_remaining : '';
+        csv += '"' + (r.domain || '') + '","' + (r.status || '') + '","' + daysLeft + '","' +
+            expireDate + '","' + (r.error || '') + '","' + (r.subject || '') + '","' + (r.issuer || '') + '"\n';
+    }
+    var blob = new Blob(['\ufeff' + csv], {type: 'text/csv;charset=utf-8;'});
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    var suffix = _sslCurrentFilter !== 'all' ? '_' + _sslCurrentFilter : '';
+    link.download = 'ssl_check_results' + suffix + '.csv';
+    link.click();
+    layer.msg('CSV 已导出', {icon: 1});
+}
+
+function sslClearResults() {
+    _sslResultsCache = null;
+    _sslCurrentFilter = 'all';
+    $('#check-summary').hide();
+    $('#status-filter').hide();
+    $('#btn-export-csv').hide();
+    $('#btn-clear').hide();
+    $('#status-filter .filter-btn').removeClass('active').first().addClass('active');
+    $('#results-container').html('<div class="ssl-empty"><div class="icon">🔒</div><div class="text">点击「立即检查」开始检查域名证书状态</div></div>');
+    $('#last-check-time').text('暂无检查记录');
+}
+
+// 页面加载时获取上次结果
+function sslLoadResults() {
+    sslApi('GetResults', {}, function(res) {
+        if (res.status) {
+            sslRenderResults(res.data);
+        }
+    });
+}
+
+// ============ Tab 2: 域名管理 ============
+
+function sslLoadDomains() {
+    sslApi('GetDomains', {}, function(res) {
+        if (res.status) {
+            $('#domains-textarea').val(res.data.content);
+        }
+    });
+}
+
+function sslSaveDomains() {
+    var content = $('#domains-textarea').val();
+    sslApi('SaveDomains', {content: content}, function(res) {
+        layer.msg(res.msg, {icon: res.status ? 1 : 2});
+    });
+}
+
+// ============ Tab 3: 钉钉通知 ============
+
+function sslLoadConfig() {
+    sslApi('GetConfig', {}, function(res) {
+        if (!res.status) return;
+        var cfg = res.data;
+        // 钉钉
+        $('#dt-enabled').prop('checked', cfg.dingtalk.enabled);
+        $('#dt-webhook').val(cfg.dingtalk.webhook);
+        $('#dt-secret').val(cfg.dingtalk.secret);
+        // 定时任务
+        $('#cron-enabled').prop('checked', cfg.cron.enabled);
+        var cronExpr = cfg.cron.cron_expression || '0 8 * * *';
+        $('#cron-expression').val(cronExpr);
+        // 高亮匹配的快捷按钮，无匹配则选中自定义
+        $('.cron-preset').removeClass('active');
+        var matched = false;
+        $('.cron-preset').each(function() {
+            if ($(this).data('cron') !== 'custom' && $(this).data('cron') === cronExpr) {
+                $(this).addClass('active');
+                matched = true;
+            }
+        });
+        if (!matched) {
+            $('.cron-preset[data-cron="custom"]').addClass('active');
+            $('#cron-custom-row').show();
+        } else {
+            $('#cron-custom-row').hide();
+        }
+        // 高级设置
+        $('#cfg-timeout').val(cfg.timeout);
+        $('#cfg-warn-days').val(cfg.warn_days);
+        $('#cfg-workers').val(cfg.max_workers);
+    });
+}
+
+function sslSaveDingtalk() {
+    sslApi('SaveConfig', {
+        timeout: $('#cfg-timeout').val(),
+        warn_days: $('#cfg-warn-days').val(),
+        max_workers: $('#cfg-workers').val(),
+        dingtalk_enabled: $('#dt-enabled').is(':checked') ? 'true' : 'false',
+        dingtalk_webhook: $('#dt-webhook').val(),
+        dingtalk_secret: $('#dt-secret').val()
+    }, function(res) {
+        layer.msg(res.msg, {icon: res.status ? 1 : 2});
+    });
+}
+
+function sslTestDingtalk() {
+    // 先保存再测试
+    sslSaveDingtalk();
+    setTimeout(function() {
+        var loadIdx = layer.msg('正在发送测试通知...', {icon: 16, time: 0, shade: 0.3});
+        sslApi('TestDingtalk', {}, function(res) {
+            layer.close(loadIdx);
+            layer.msg(res.msg, {icon: res.status ? 1 : 2, time: 3000});
+        });
+    }, 500);
+}
+
+// ============ Tab 4: 定时任务 ============
+
+// 快捷设置点击
+$('.cron-preset').click(function() {
+    $('.cron-preset').removeClass('active');
+    $(this).addClass('active');
+    var cron = $(this).data('cron');
+    if (cron === 'custom') {
+        $('#cron-custom-row').show();
+    } else {
+        $('#cron-custom-row').hide();
+        $('#cron-expression').val(cron);
+    }
+});
+
+function sslSaveCron() {
+    var cronExpr = $('#cron-expression').val().trim();
+    if ($('#cron-enabled').is(':checked') && !cronExpr) {
+        layer.msg('请填写 Cron 表达式', {icon: 2});
+        return;
+    }
+    var loadIdx = layer.msg('正在保存...', {icon: 16, time: 0});
+    sslApi('SetCron', {
+        enabled: $('#cron-enabled').is(':checked') ? 'true' : 'false',
+        cron_expression: cronExpr
+    }, function(res) {
+        layer.close(loadIdx);
+        layer.msg(res.msg, {icon: res.status ? 1 : 2});
+    });
+}
+
+// ============ Tab 5: 高级设置 ============
+
+function sslSaveSettings() {
+    sslApi('SaveConfig', {
+        timeout: $('#cfg-timeout').val(),
+        warn_days: $('#cfg-warn-days').val(),
+        max_workers: $('#cfg-workers').val(),
+        dingtalk_enabled: $('#dt-enabled').is(':checked') ? 'true' : 'false',
+        dingtalk_webhook: $('#dt-webhook').val(),
+        dingtalk_secret: $('#dt-secret').val()
+    }, function(res) {
+        layer.msg(res.msg, {icon: res.status ? 1 : 2});
+    });
+}
+
+// ============ 初始化 ============
+
+$(function() {
+    // 调整弹窗位置靠上
+    try {
+        var layero = $(window.frameElement).closest('.layui-layer');
+        if (layero.length) {
+            layero.css('top', '50px');
+        }
+    } catch(e) {}
+
+    sslLoadResults();
+    sslLoadConfig();
+});
+</script>

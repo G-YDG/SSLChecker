@@ -1,0 +1,15 @@
+{
+    "timeout": 10,
+    "warn_days": 30,
+    "max_workers": 10,
+    "dingtalk": {
+        "enabled": false,
+        "webhook": "",
+        "secret": ""
+    },
+    "cron": {
+        "enabled": false,
+        "cron_expression": "0 */1 * * *"
+    },
+    "last_check_time": null
+}
