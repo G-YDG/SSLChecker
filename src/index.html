@@ -75,6 +75,13 @@
     }
 
     .ssl-filter { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .ssl-source-panels { margin-top: 15px; }
+    .ssl-source-panel { display: none; }
+    .ssl-source-panel.active { display: block; }
+    .ssl-preview-box {
+        margin-top: 15px; padding: 12px; border: 1px solid #eee; border-radius: 4px;
+        background: #fafafa; color: #555; font-size: 13px; white-space: pre-wrap;
+    }
     .filter-btn {
         padding: 4px 14px; border: 1px solid #ddd; border-radius: 15px; cursor: pointer;
         font-size: 13px; color: #666; background: #fff; transition: .2s; display: inline-block;
@@ -147,12 +154,54 @@
 
     <!-- Tab 2: 域名管理 -->
     <div class="tab-panel" id="tab-domains">
-        <div style="margin-bottom:10px;color:#666;font-size:13px;">
-            每行一个域名，以 <code>#</code> 开头的行为注释，支持自定义端口（如 <code>example.com:8443</code>）
+        <div class="ssl-form" style="max-width: 760px;">
+            <div class="form-row">
+                <label>域名来源</label>
+                <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+                    <label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">
+                        <input type="radio" name="domain-source" value="local" checked> 本地文件
+                    </label>
+                    <label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">
+                        <input type="radio" name="domain-source" value="volcengine"> 火山引擎 CDN
+                    </label>
+                </div>
+            </div>
         </div>
-        <textarea class="ssl-domains-editor" id="domains-textarea"></textarea>
-        <div style="margin-top:15px;">
-            <button class="btn-green" onclick="sslSaveDomains()">保存域名列表</button>
+
+        <div class="ssl-source-panels">
+            <div class="ssl-source-panel active" id="domain-source-local">
+                <div style="margin-bottom:10px;color:#666;font-size:13px;">
+                    每行一个域名，以 <code>#</code> 开头的行为注释，支持自定义端口（如 <code>example.com:8443</code>）
+                </div>
+                <textarea class="ssl-domains-editor" id="domains-textarea"></textarea>
+                <div style="margin-top:15px;">
+                    <button class="btn-green" onclick="sslSaveDomains()">保存域名列表</button>
+                </div>
+            </div>
+
+            <div class="ssl-source-panel" id="domain-source-volcengine">
+                <div class="ssl-form" style="max-width: 760px;">
+                    <div class="form-row">
+                        <label>AccessKey</label>
+                        <input type="text" id="vol-access-key" placeholder="请输入火山引擎 AccessKey">
+                    </div>
+                    <div class="form-row">
+                        <label>SecretKey <span class="tip">已保存的信息会直接显示，修改后保存即可</span></label>
+                        <input type="text" id="vol-secret-key" placeholder="请输入火山引擎 SecretKey">
+                    </div>
+                    <div class="form-row">
+                        <label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">
+                            <input type="checkbox" id="vol-only-enabled" checked> 仅拉取状态正常、已启用的加速域名
+                        </label>
+                    </div>
+                    <div class="form-btns">
+                        <button class="btn-green" onclick="sslSaveSourceConfig()">保存配置</button>
+                        <button class="btn-default" onclick="sslTestVolcengine()">测试连接</button>
+                        <button class="btn-default" onclick="sslPreviewVolcengineDomains()">预览域名</button>
+                    </div>
+                    <div class="ssl-preview-box" id="vol-preview-box" style="display:none;"></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -441,6 +490,90 @@ function sslLoadDomains() {
     });
 }
 
+function sslNormalizeDomainSource(source) {
+    return source === 'volcengine' ? 'volcengine' : 'local';
+}
+
+function sslToggleSourcePanels(source) {
+    var normalized = sslNormalizeDomainSource(source);
+    $('.ssl-source-panel').removeClass('active');
+    $('#domain-source-' + normalized).addClass('active');
+}
+
+function sslCollectBaseConfigPayload() {
+    return {
+        timeout: $('#cfg-timeout').val(),
+        warn_days: $('#cfg-warn-days').val(),
+        max_workers: $('#cfg-workers').val(),
+        domain_source: sslNormalizeDomainSource($('input[name="domain-source"]:checked').val()),
+        dingtalk_enabled: $('#dt-enabled').is(':checked') ? 'true' : 'false',
+        dingtalk_webhook: $('#dt-webhook').val(),
+        dingtalk_secret: $('#dt-secret').val()
+    };
+}
+
+function sslCollectVolcengineConfigPayload() {
+    return $.extend({}, sslCollectBaseConfigPayload(), {
+        vol_access_key: $('#vol-access-key').val(),
+        vol_secret_key: $('#vol-secret-key').val(),
+        vol_only_enabled: $('#vol-only-enabled').is(':checked') ? 'true' : 'false'
+    });
+}
+
+function sslSaveConfigRequest(payload, callback, silent) {
+    sslApi('SaveConfig', payload, function(res) {
+        if (!silent) {
+            layer.msg(res.msg, {icon: res.status ? 1 : 2});
+        }
+        if (callback) callback(res);
+    });
+}
+
+function sslSaveSourceConfig(callback, silent) {
+    sslSaveConfigRequest(sslCollectVolcengineConfigPayload(), callback, silent);
+}
+
+function sslTestVolcengine() {
+    sslSaveSourceConfig(function(saveRes) {
+        if (!saveRes.status) return;
+        var loadIdx = layer.msg('正在验证火山引擎配置...', {icon: 16, time: 0, shade: 0.3});
+        sslApi('TestVolcengine', {
+            access_key: $('#vol-access-key').val(),
+            secret_key: $('#vol-secret-key').val()
+        }, function(res) {
+            layer.close(loadIdx);
+            layer.msg(res.msg, {icon: res.status ? 1 : 2, time: 3000});
+        });
+    }, true);
+}
+
+function sslPreviewVolcengineDomains() {
+    var loadIdx = layer.msg('正在拉取域名列表...', {icon: 16, time: 0, shade: 0.3});
+    sslApi('PreviewVolcengineDomains', {
+        access_key: $('#vol-access-key').val(),
+        secret_key: $('#vol-secret-key').val(),
+        only_enabled: $('#vol-only-enabled').is(':checked') ? 'true' : 'false'
+    }, function(res) {
+        layer.close(loadIdx);
+        if (!res.status) {
+            $('#vol-preview-box').show().text(res.msg);
+            layer.msg(res.msg, {icon: 2, time: 3000});
+            return;
+        }
+        var lines = ['共拉取 ' + res.data.total + ' 个域名'];
+        if (res.data.items && res.data.items.length) {
+            lines.push('');
+            lines.push(res.data.items.join('\n'));
+            if (res.data.total > res.data.items.length) {
+                lines.push('');
+                lines.push('仅展示前 ' + res.data.items.length + ' 条');
+            }
+        }
+        $('#vol-preview-box').show().text(lines.join('\n'));
+        layer.msg('预览完成', {icon: 1});
+    });
+}
+
 function sslSaveDomains() {
     var content = $('#domains-textarea').val();
     sslApi('SaveDomains', {content: content}, function(res) {
@@ -454,6 +587,16 @@ function sslLoadConfig() {
     sslApi('GetConfig', {}, function(res) {
         if (!res.status) return;
         var cfg = res.data;
+        var source = sslNormalizeDomainSource(cfg.domain_source || 'local');
+        // 域名来源
+        $('input[name="domain-source"][value="' + source + '"]').prop('checked', true);
+        sslToggleSourcePanels(source);
+        // 本地/火山
+        $('#vol-access-key').val((cfg.volcengine && cfg.volcengine.access_key) || '');
+        $('#vol-access-key').attr('placeholder', '请输入火山引擎 AccessKey');
+        $('#vol-secret-key').val((cfg.volcengine && cfg.volcengine.secret_key) || '');
+        $('#vol-secret-key').attr('placeholder', '请输入火山引擎 SecretKey');
+        $('#vol-only-enabled').prop('checked', !cfg.volcengine || cfg.volcengine.only_enabled !== false);
         // 钉钉
         $('#dt-enabled').prop('checked', cfg.dingtalk.enabled);
         $('#dt-webhook').val(cfg.dingtalk.webhook);
@@ -485,28 +628,18 @@ function sslLoadConfig() {
 }
 
 function sslSaveDingtalk() {
-    sslApi('SaveConfig', {
-        timeout: $('#cfg-timeout').val(),
-        warn_days: $('#cfg-warn-days').val(),
-        max_workers: $('#cfg-workers').val(),
-        dingtalk_enabled: $('#dt-enabled').is(':checked') ? 'true' : 'false',
-        dingtalk_webhook: $('#dt-webhook').val(),
-        dingtalk_secret: $('#dt-secret').val()
-    }, function(res) {
-        layer.msg(res.msg, {icon: res.status ? 1 : 2});
-    });
+    sslSaveConfigRequest(sslCollectBaseConfigPayload(), null, false);
 }
 
 function sslTestDingtalk() {
-    // 先保存再测试
-    sslSaveDingtalk();
-    setTimeout(function() {
+    sslSaveConfigRequest(sslCollectBaseConfigPayload(), function(saveRes) {
+        if (!saveRes.status) return;
         var loadIdx = layer.msg('正在发送测试通知...', {icon: 16, time: 0, shade: 0.3});
         sslApi('TestDingtalk', {}, function(res) {
             layer.close(loadIdx);
             layer.msg(res.msg, {icon: res.status ? 1 : 2, time: 3000});
         });
-    }, 500);
+    }, true);
 }
 
 // ============ Tab 4: 定时任务 ============
@@ -522,6 +655,10 @@ $('.cron-preset').click(function() {
         $('#cron-custom-row').hide();
         $('#cron-expression').val(cron);
     }
+});
+
+$('input[name="domain-source"]').change(function() {
+    sslToggleSourcePanels($(this).val());
 });
 
 function sslSaveCron() {
@@ -543,16 +680,7 @@ function sslSaveCron() {
 // ============ Tab 5: 高级设置 ============
 
 function sslSaveSettings() {
-    sslApi('SaveConfig', {
-        timeout: $('#cfg-timeout').val(),
-        warn_days: $('#cfg-warn-days').val(),
-        max_workers: $('#cfg-workers').val(),
-        dingtalk_enabled: $('#dt-enabled').is(':checked') ? 'true' : 'false',
-        dingtalk_webhook: $('#dt-webhook').val(),
-        dingtalk_secret: $('#dt-secret').val()
-    }, function(res) {
-        layer.msg(res.msg, {icon: res.status ? 1 : 2});
-    });
+    sslSaveConfigRequest(sslCollectBaseConfigPayload(), null, false);
 }
 
 // ============ 初始化 ============

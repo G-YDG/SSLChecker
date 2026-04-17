@@ -9,7 +9,9 @@ import hashlib
 import hmac
 import io
 import json
+import logging
 import os
+import re
 import socket
 import ssl
 import sys
@@ -20,8 +22,25 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import List, Optional
 
+from volcengine_cdn import DEFAULT_REGION, VolcengineError, list_cdn_domains, verify_credentials
+
 
 # =============== 核心证书检查逻辑（复用自 ssl_checker.py） ===============
+
+logger = logging.getLogger("ssl_checker")
+if not logger.handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+
+VALID_CRON_FIELD_RE = re.compile(r"^[0-9*/,-]+$")
+
+
+def _is_allowed_dingtalk_webhook(webhook):
+    """限制钉钉 Webhook 域名，避免 SSRF"""
+    if not webhook:
+        return False
+    parsed = urllib.parse.urlparse(webhook)
+    return parsed.scheme == "https" and parsed.netloc == "oapi.dingtalk.com"
+
 
 @dataclass
 class CertResult:
@@ -85,8 +104,9 @@ def check_certificate(domain_str, timeout, warn_days):
         result.status = "错误"
         result.error = "连接错误: %s" % str(e)
     except Exception as e:
+        logger.exception("检查证书时发生未预期异常 domain=%s", domain_str)
         result.status = "错误"
-        result.error = "%s: %s" % (type(e).__name__, str(e))
+        result.error = "检查失败，请稍后重试或检查网络状态"
 
     return result
 
@@ -226,6 +246,8 @@ def build_dingtalk_message(results):
 
 def send_dingtalk(webhook, secret, results):
     """发送钉钉机器人通知，返回 (成功, 消息)"""
+    if not _is_allowed_dingtalk_webhook(webhook):
+        return False, "Webhook 地址不合法，仅支持钉钉官方机器人地址"
     if secret:
         timestamp, sign = _dingtalk_sign(secret)
         sep = "&" if "?" in webhook else "?"
@@ -268,26 +290,68 @@ class ssl_checker_main:
 
     def _load_config(self):
         """加载配置文件"""
+        default_config = {
+            "timeout": 10,
+            "warn_days": 30,
+            "max_workers": 10,
+            "domain_source": "local",
+            "dingtalk": {"enabled": False, "webhook": "", "secret": ""},
+            "cron": {"enabled": False, "cron_expression": "0 */1 * * *"},
+            "volcengine": {
+                "access_key": "",
+                "secret_key": "",
+                "region": DEFAULT_REGION,
+                "only_enabled": True,
+            },
+            "last_check_time": None,
+        }
         try:
             with open(self.config_file, "r", encoding="utf-8") as f:
-                return json.load(f)
+                loaded = json.load(f)
         except (FileNotFoundError, json.JSONDecodeError):
-            return {
-                "timeout": 10,
-                "warn_days": 30,
-                "max_workers": 10,
-                "dingtalk": {"enabled": False, "webhook": "", "secret": ""},
-                "cron": {"enabled": False, "cron_expression": "0 */1 * * *"},
-                "last_check_time": None,
-            }
+            return default_config
+
+        config = dict(default_config)
+        config.update(loaded)
+        config["dingtalk"] = dict(default_config["dingtalk"])
+        config["dingtalk"].update(loaded.get("dingtalk") or {})
+        config["cron"] = dict(default_config["cron"])
+        config["cron"].update(loaded.get("cron") or {})
+        config["volcengine"] = dict(default_config["volcengine"])
+        config["volcengine"].update(loaded.get("volcengine") or {})
+        return config
 
     def _save_config(self, config):
         """保存配置文件"""
         with open(self.config_file, "w", encoding="utf-8") as f:
             json.dump(config, f, ensure_ascii=False, indent=2)
 
+    def _mask_secret(self, value, visible=4):
+        """脱敏敏感信息"""
+        if not value:
+            return ""
+        if len(value) <= visible:
+            return "*" * len(value)
+        return value[:visible] + "***"
+
+    def _sanitize_config_for_output(self, config):
+        """返回给前端前整理配置"""
+        sanitized = json.loads(json.dumps(config))
+        volc_cfg = sanitized.get("volcengine", {})
+        secret_key = volc_cfg.get("secret_key", "")
+        volc_cfg["has_secret_key"] = bool(secret_key)
+        return sanitized
+
+    def _clamp_int(self, value, default, min_value, max_value):
+        """将输入值限制在指定范围内"""
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return default
+        return max(min_value, min(parsed, max_value))
+
     def _load_domains(self):
-        """加载域名列表，自动去重"""
+        """加载本地域名列表，自动去重"""
         domains = []
         try:
             with open(self.domains_file, "r", encoding="utf-8") as f:
@@ -305,6 +369,54 @@ class ssl_checker_main:
                 seen.add(key)
                 unique.append(d)
         return unique
+
+    def _get_domains_from_volcengine(self, config):
+        """从火山引擎 CDN 拉取域名列表"""
+        volc_cfg = config.get("volcengine", {})
+        access_key = volc_cfg.get("access_key", "").strip()
+        secret_key = volc_cfg.get("secret_key", "").strip()
+        region = volc_cfg.get("region", DEFAULT_REGION).strip() or DEFAULT_REGION
+        only_enabled = bool(volc_cfg.get("only_enabled", True))
+
+        if not access_key or not secret_key:
+            return [], "请先配置火山引擎 AccessKey / SecretKey"
+
+        try:
+            domains = list_cdn_domains(
+                access_key=access_key,
+                secret_key=secret_key,
+                region=region,
+                only_enabled=only_enabled,
+                timeout=int(config.get("timeout", 10)),
+            )
+        except VolcengineError as e:
+            logger.warning(
+                "拉取火山引擎 CDN 域名失败 source=volcengine ak=%s msg=%s",
+                self._mask_secret(access_key),
+                str(e),
+            )
+            return [], str(e)
+        except Exception:
+            logger.exception("拉取火山引擎 CDN 域名异常")
+            return [], "拉取火山引擎 CDN 域名失败，请稍后重试或检查日志"
+
+        return domains, ""
+
+    def _resolve_domains(self, config):
+        """根据配置选择域名来源"""
+        source = config.get("domain_source", "local")
+        if source == "volcengine":
+            domains, err = self._get_domains_from_volcengine(config)
+            if err:
+                return [], err
+            if not domains:
+                return [], "火山引擎 CDN 域名列表为空，请检查过滤条件或账号配置"
+            return domains, ""
+
+        domains = self._load_domains()
+        if not domains:
+            return [], "域名列表为空，请先在「域名管理」中添加域名"
+        return domains, ""
 
     def _result_to_dict(self, r):
         """将 CertResult 转为可序列化的字典"""
@@ -338,17 +450,40 @@ class ssl_checker_main:
     def GetConfig(self, get):
         """获取插件配置"""
         config = self._load_config()
-        return {"status": True, "msg": "success", "data": config}
+        return {"status": True, "msg": "success", "data": self._sanitize_config_for_output(config)}
 
     def SaveConfig(self, get):
-        """保存插件配置"""
+        """保存配置"""
         config = self._load_config()
-        config["timeout"] = int(getattr(get, "timeout", 10))
-        config["warn_days"] = int(getattr(get, "warn_days", 30))
-        config["max_workers"] = int(getattr(get, "max_workers", 10))
+        config["timeout"] = self._clamp_int(getattr(get, "timeout", 10), 10, 1, 60)
+        config["warn_days"] = self._clamp_int(getattr(get, "warn_days", 30), 30, 1, 365)
+        config["max_workers"] = self._clamp_int(getattr(get, "max_workers", 10), 10, 1, 50)
+
+        domain_source = getattr(get, "domain_source", config.get("domain_source", "local"))
+        config["domain_source"] = domain_source if domain_source in ("local", "volcengine") else "local"
         config["dingtalk"]["enabled"] = getattr(get, "dingtalk_enabled", "false") == "true"
         config["dingtalk"]["webhook"] = getattr(get, "dingtalk_webhook", "")
         config["dingtalk"]["secret"] = getattr(get, "dingtalk_secret", "")
+
+        volc_cfg = config.get("volcengine", {})
+        incoming_ak = getattr(get, "vol_access_key", None)
+        if incoming_ak is not None:
+            incoming_ak = incoming_ak.strip()
+            if incoming_ak and incoming_ak != "***":
+                volc_cfg["access_key"] = incoming_ak
+        incoming_sk = getattr(get, "vol_secret_key", None)
+        if incoming_sk is not None:
+            incoming_sk = incoming_sk.strip()
+            if incoming_sk and incoming_sk != "***":
+                volc_cfg["secret_key"] = incoming_sk
+        incoming_region = getattr(get, "vol_region", None)
+        if incoming_region is not None:
+            volc_cfg["region"] = incoming_region.strip() or DEFAULT_REGION
+        incoming_only_enabled = getattr(get, "vol_only_enabled", None)
+        if incoming_only_enabled is not None:
+            volc_cfg["only_enabled"] = incoming_only_enabled == "true"
+        config["volcengine"] = volc_cfg
+
         self._save_config(config)
         return {"status": True, "msg": "配置已保存"}
 
@@ -371,9 +506,9 @@ class ssl_checker_main:
     def CheckAll(self, get):
         """执行证书检查，缓存结果并返回"""
         config = self._load_config()
-        domains = self._load_domains()
-        if not domains:
-            return {"status": False, "msg": "域名列表为空，请先在「域名管理」中添加域名"}
+        domains, err = self._resolve_domains(config)
+        if err:
+            return {"status": False, "msg": err}
 
         results = check_domains_concurrent(
             domains,
@@ -403,6 +538,61 @@ class ssl_checker_main:
 
         return {"status": True, "msg": "检查完成", "data": cache}
 
+    def TestVolcengine(self, get):
+        """测试火山引擎 CDN 凭证"""
+        config = self._load_config()
+        volc_cfg = config.get("volcengine", {})
+        access_key = getattr(get, "access_key", "").strip() or volc_cfg.get("access_key", "")
+        secret_key = getattr(get, "secret_key", "").strip()
+        if not secret_key or secret_key == "***":
+            secret_key = volc_cfg.get("secret_key", "")
+        region = getattr(get, "region", "").strip() or volc_cfg.get("region", DEFAULT_REGION)
+
+        if not access_key or not secret_key:
+            return {"status": False, "msg": "请先填写并保存火山引擎 AccessKey / SecretKey"}
+
+        ok, message, _ = verify_credentials(
+            access_key=access_key,
+            secret_key=secret_key,
+            region=region,
+            timeout=int(config.get("timeout", 10)),
+        )
+        return {"status": ok, "msg": message}
+
+    def PreviewVolcengineDomains(self, get):
+        """预览火山引擎 CDN 域名列表"""
+        config = self._load_config()
+        volc_cfg = config.get("volcengine", {})
+        access_key = getattr(get, "access_key", "").strip() or volc_cfg.get("access_key", "")
+        secret_key = getattr(get, "secret_key", "").strip()
+        if not secret_key or secret_key == "***":
+            secret_key = volc_cfg.get("secret_key", "")
+        region = getattr(get, "region", "").strip() or volc_cfg.get("region", DEFAULT_REGION)
+        only_enabled = getattr(get, "only_enabled", "true") == "true"
+
+        if not access_key or not secret_key:
+            return {"status": False, "msg": "请先填写并保存火山引擎 AccessKey / SecretKey"}
+
+        try:
+            domains = list_cdn_domains(
+                access_key=access_key,
+                secret_key=secret_key,
+                region=region,
+                only_enabled=only_enabled,
+                timeout=int(config.get("timeout", 10)),
+            )
+        except VolcengineError as e:
+            return {"status": False, "msg": str(e)}
+        except Exception:
+            logger.exception("预览火山引擎 CDN 域名异常")
+            return {"status": False, "msg": "预览失败，请稍后重试或检查日志"}
+
+        return {
+            "status": True,
+            "msg": "success",
+            "data": {"total": len(domains), "items": domains[:20]},
+        }
+
     def GetResults(self, get):
         """获取上次缓存的检查结果"""
         try:
@@ -419,6 +609,8 @@ class ssl_checker_main:
         secret = config["dingtalk"].get("secret", "")
         if not webhook:
             return {"status": False, "msg": "请先配置钉钉 Webhook 地址并保存"}
+        if not _is_allowed_dingtalk_webhook(webhook):
+            return {"status": False, "msg": "Webhook 地址不合法，仅支持钉钉官方机器人地址"}
 
         # 构建测试消息
         test_msg = {
@@ -488,6 +680,8 @@ class ssl_checker_main:
         parts = cron_expression.split()
         if len(parts) != 5:
             return {"status": False, "msg": "Cron 表达式格式错误，需要 5 个字段（分 时 日 月 周）"}
+        if any((not VALID_CRON_FIELD_RE.match(part)) for part in parts):
+            return {"status": False, "msg": "Cron 表达式仅支持数字、*、/、,、-"}
 
         # 添加新的定时任务
         cron_line = "%s %s %s" % (cron_expression, shell_cmd, cron_marker)
@@ -510,8 +704,9 @@ class ssl_checker_main:
     def CronRun(self, get=None):
         """定时任务入口：检查所有域名 + 发送钉钉通知"""
         config = self._load_config()
-        domains = self._load_domains()
-        if not domains:
+        domains, err = self._resolve_domains(config)
+        if err:
+            logger.warning("定时检查跳过: %s", err)
             return
 
         results = check_domains_concurrent(

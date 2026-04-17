@@ -2,7 +2,7 @@
     "title": "SSL证书监控",
     "name": "ssl_checker",
     "ps": "批量检查域名SSL证书状态及有效期，支持钉钉告警通知",
-    "versions": "1.0.0",
+    "versions": "1.1.0",
     "author": "ydg",
     "home": "",
     "type": "0",
