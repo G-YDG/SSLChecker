@@ -20,21 +20,25 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from volcengine_cdn import DEFAULT_REGION, VolcengineError, list_cdn_domains, verify_credentials
 
-
-# =============== 核心证书检查逻辑（复用自 ssl_checker.py） ===============
 
 logger = logging.getLogger("ssl_checker")
 if not logger.handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 VALID_CRON_FIELD_RE = re.compile(r"^[0-9*/,-]+$")
+SOURCE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+SOURCE_TYPES = ("local_file", "volcengine_cdn")
+DEFAULT_LOCAL_SOURCE_CONTENT = (
+    "# 每行一个域名，以 # 开头的行为注释\n"
+    "# 支持自定义端口: example.com:8443\n"
+)
 
 
-def _is_allowed_dingtalk_webhook(webhook):
+def _is_allowed_dingtalk_webhook(webhook: str) -> bool:
     """限制钉钉 Webhook 域名，避免 SSRF"""
     if not webhook:
         return False
@@ -45,6 +49,7 @@ def _is_allowed_dingtalk_webhook(webhook):
 @dataclass
 class CertResult:
     """单个域名的证书检查结果"""
+
     domain: str
     hostname: str
     port: int
@@ -58,7 +63,7 @@ class CertResult:
     error: Optional[str] = None
 
 
-def parse_domain(domain_str):
+def parse_domain(domain_str: str) -> Tuple[str, int]:
     """解析域名字符串，提取主机名和端口号（默认 443）"""
     if ":" in domain_str:
         parts = domain_str.rsplit(":", 1)
@@ -71,7 +76,56 @@ def parse_domain(domain_str):
     return domain_str, 443
 
 
-def check_certificate(domain_str, timeout, warn_days):
+def _normalize_domain_entry(domain_str: str) -> Tuple[str, str]:
+    """校验并标准化单条域名配置"""
+    value = (domain_str or "").strip()
+    if not value or value.startswith("#"):
+        return "", ""
+    if any(ch.isspace() for ch in value):
+        return "", "域名中不能包含空白字符"
+    if "://" in value or "/" in value:
+        return "", "请填写域名或域名:端口，不要包含协议或路径"
+    if value.count(":") > 1:
+        return "", "暂不支持 IPv6 地址，请使用域名或 域名:端口"
+    if value.startswith(":"):
+        return "", "域名不能为空"
+
+    if ":" not in value:
+        return value, ""
+
+    hostname, port_text = value.rsplit(":", 1)
+    if not hostname:
+        return "", "域名不能为空"
+    if not port_text.isdigit():
+        return "", "端口必须为 1-65535 的数字"
+
+    port = int(port_text)
+    if port < 1 or port > 65535:
+        return "", "端口必须为 1-65535 的数字"
+    return "%s:%d" % (hostname, port), ""
+
+
+def _parse_local_domains_content(content: str) -> Tuple[List[str], str]:
+    """解析本地域名内容，返回去重后的域名列表"""
+    domains: List[str] = []
+    seen = set()
+
+    for index, line in enumerate((content or "").splitlines(), 1):
+        normalized, err = _normalize_domain_entry(line)
+        if err:
+            return [], "第 %d 行%s" % (index, err)
+        if not normalized:
+            continue
+        key = normalized.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        domains.append(normalized)
+
+    return domains, ""
+
+
+def check_certificate(domain_str: str, timeout: int, warn_days: int) -> CertResult:
     """检查单个域名的 SSL 证书信息"""
     hostname, port = parse_domain(domain_str)
     result = CertResult(domain=domain_str, hostname=hostname, port=port)
@@ -103,7 +157,7 @@ def check_certificate(domain_str, timeout, warn_days):
     except OSError as e:
         result.status = "错误"
         result.error = "连接错误: %s" % str(e)
-    except Exception as e:
+    except Exception:
         logger.exception("检查证书时发生未预期异常 domain=%s", domain_str)
         result.status = "错误"
         result.error = "检查失败，请稍后重试或检查网络状态"
@@ -111,31 +165,25 @@ def check_certificate(domain_str, timeout, warn_days):
     return result
 
 
-def _populate_result(result, cert, warn_days):
+def _populate_result(result: CertResult, cert: Dict[str, Any], warn_days: int) -> None:
     """从证书字典中提取信息并填充到结果对象"""
     now = datetime.now(timezone.utc)
 
-    # 颁发者
     issuer_parts = {}
     for rdn in cert.get("issuer", ()):
         for attr_type, attr_value in rdn:
             issuer_parts[attr_type] = attr_value
-    result.issuer = issuer_parts.get(
-        "organizationName", issuer_parts.get("commonName", "未知")
-    )
+    result.issuer = issuer_parts.get("organizationName", issuer_parts.get("commonName", "未知"))
 
-    # 证书主体 (CN)
     subject_parts = {}
     for rdn in cert.get("subject", ()):
         for attr_type, attr_value in rdn:
             subject_parts[attr_type] = attr_value
     result.subject = subject_parts.get("commonName", "N/A")
 
-    # 主体备用名称 (SAN)
     san_entries = cert.get("subjectAltName", ())
     result.san_list = [value for san_type, value in san_entries if san_type == "DNS"]
 
-    # 有效期
     not_before = cert.get("notBefore")
     not_after = cert.get("notAfter")
     if not_before:
@@ -147,7 +195,6 @@ def _populate_result(result, cert, warn_days):
             ssl.cert_time_to_seconds(not_after)
         ).replace(tzinfo=timezone.utc)
 
-    # 计算剩余天数并判定状态
     if result.valid_until:
         delta = result.valid_until - now
         result.days_remaining = delta.days
@@ -161,9 +208,11 @@ def _populate_result(result, cert, warn_days):
         result.status = "未知"
 
 
-def check_domains_concurrent(domains, timeout, warn_days, max_workers):
+def check_domains_concurrent(
+    domains: List[str], timeout: int, warn_days: int, max_workers: int
+) -> List[CertResult]:
     """使用线程池并发检查多个域名的证书"""
-    results = []
+    results: List[CertResult] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         future_to_domain = {
             executor.submit(check_certificate, domain, timeout, warn_days): domain
@@ -176,20 +225,20 @@ def check_domains_concurrent(domains, timeout, warn_days, max_workers):
             except Exception as e:
                 hostname, port = parse_domain(domain)
                 result = CertResult(
-                    domain=domain, hostname=hostname, port=port,
-                    status="错误", error=str(e),
+                    domain=domain,
+                    hostname=hostname,
+                    port=port,
+                    status="错误",
+                    error=str(e),
                 )
             results.append(result)
 
-    # 按原始输入顺序排序
-    domain_order = {d: idx for idx, d in enumerate(domains)}
-    results.sort(key=lambda r: domain_order.get(r.domain, len(domains)))
+    domain_order = {domain: index for index, domain in enumerate(domains)}
+    results.sort(key=lambda item: domain_order.get(item.domain, len(domains)))
     return results
 
 
-# =============== 钉钉通知 ===============
-
-def _dingtalk_sign(secret):
+def _dingtalk_sign(secret: str) -> Tuple[str, str]:
     """生成钉钉机器人加签参数（HMAC-SHA256）"""
     timestamp = str(int(round(time.time() * 1000)))
     string_to_sign = "%s\n%s" % (timestamp, secret)
@@ -202,7 +251,7 @@ def _dingtalk_sign(secret):
     return timestamp, sign
 
 
-def build_dingtalk_message(results):
+def build_dingtalk_message(results: List[CertResult]) -> Dict[str, Any]:
     """构建钉钉 Markdown 格式的告警消息"""
     total = len(results)
     attention = [r for r in results if r.status in ("即将过期", "已过期")]
@@ -214,21 +263,21 @@ def build_dingtalk_message(results):
     if expired:
         lines.append("### 🔴 已过期（%d 个）" % len(expired))
         lines.append("")
-        for r in expired:
-            expire_date = r.valid_until.strftime("%Y-%m-%d") if r.valid_until else "N/A"
-            lines.append("- **%s**" % r.domain)
+        for result in expired:
+            expire_date = result.valid_until.strftime("%Y-%m-%d") if result.valid_until else "N/A"
+            lines.append("- **%s**" % result.domain)
             lines.append("")
-            lines.append("  到期: %s，已过期 **%d** 天" % (expire_date, abs(r.days_remaining)))
+            lines.append("  到期: %s，已过期 **%d** 天" % (expire_date, abs(result.days_remaining)))
             lines.append("")
 
     if expiring:
         lines.append("### 🟡 即将过期（%d 个）" % len(expiring))
         lines.append("")
-        for r in expiring:
-            expire_date = r.valid_until.strftime("%Y-%m-%d") if r.valid_until else "N/A"
-            lines.append("- **%s**" % r.domain)
+        for result in expiring:
+            expire_date = result.valid_until.strftime("%Y-%m-%d") if result.valid_until else "N/A"
+            lines.append("- **%s**" % result.domain)
             lines.append("")
-            lines.append("  到期: %s，剩余 **%d** 天" % (expire_date, r.days_remaining))
+            lines.append("  到期: %s，剩余 **%d** 天" % (expire_date, result.days_remaining))
             lines.append("")
 
     lines.append("---")
@@ -237,14 +286,10 @@ def build_dingtalk_message(results):
 
     title = "SSL 证书告警 - %d 个域名需要关注" % len(attention)
     text = "\n".join(lines)
-
-    return {
-        "msgtype": "markdown",
-        "markdown": {"title": title, "text": text},
-    }
+    return {"msgtype": "markdown", "markdown": {"title": title, "text": text}}
 
 
-def send_dingtalk(webhook, secret, results):
+def send_dingtalk(webhook: str, secret: str, results: List[CertResult]) -> Tuple[bool, str]:
     """发送钉钉机器人通知，返回 (成功, 消息)"""
     if not _is_allowed_dingtalk_webhook(webhook):
         return False, "Webhook 地址不合法，仅支持钉钉官方机器人地址"
@@ -255,7 +300,6 @@ def send_dingtalk(webhook, secret, results):
 
     message = build_dingtalk_message(results)
     data = json.dumps(message).encode("utf-8")
-
     req = urllib.request.Request(
         webhook,
         data=data,
@@ -268,65 +312,85 @@ def send_dingtalk(webhook, secret, results):
             body = json.loads(resp.read().decode("utf-8"))
             if body.get("errcode") == 0:
                 return True, "发送成功"
-            else:
-                return False, "钉钉返回错误: %s" % body.get("errmsg", str(body))
+            return False, "钉钉返回错误: %s" % body.get("errmsg", str(body))
     except Exception as e:
         return False, "发送失败: %s" % str(e)
 
-
-# =============== 宝塔插件类 ===============
 
 class ssl_checker_main:
     """SSL证书监控 - 宝塔面板插件"""
 
     __plugin_path = "/www/server/panel/plugin/ssl_checker"
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.config_file = os.path.join(self.__plugin_path, "config.json")
         self.domains_file = os.path.join(self.__plugin_path, "domains.txt")
         self.results_file = os.path.join(self.__plugin_path, "results.json")
 
-    # ---------- 内部辅助方法 ----------
+    def _build_default_local_source(self) -> Dict[str, Any]:
+        return {
+            "id": "local_default",
+            "name": "本地文件 1",
+            "type": "local_file",
+            "enabled": True,
+            "config": {"content": DEFAULT_LOCAL_SOURCE_CONTENT},
+        }
 
-    def _load_config(self):
+    def _load_config(self) -> Dict[str, Any]:
         """加载配置文件"""
         default_config = {
             "timeout": 10,
             "warn_days": 30,
             "max_workers": 10,
-            "domain_source": "local",
+            "domain_sources": [self._build_default_local_source()],
             "dingtalk": {"enabled": False, "webhook": "", "secret": ""},
             "cron": {"enabled": False, "cron_expression": "0 */1 * * *"},
-            "volcengine": {
-                "access_key": "",
-                "secret_key": "",
-                "region": DEFAULT_REGION,
-                "only_enabled": True,
-            },
             "last_check_time": None,
         }
         try:
-            with open(self.config_file, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
+            with open(self.config_file, "r", encoding="utf-8") as file_obj:
+                loaded = json.load(file_obj)
         except (FileNotFoundError, json.JSONDecodeError):
             return default_config
 
+        if not isinstance(loaded, dict):
+            return default_config
+
         config = dict(default_config)
-        config.update(loaded)
+        config["timeout"] = loaded.get("timeout", default_config["timeout"])
+        config["warn_days"] = loaded.get("warn_days", default_config["warn_days"])
+        config["max_workers"] = loaded.get("max_workers", default_config["max_workers"])
+        config["last_check_time"] = loaded.get("last_check_time")
+
         config["dingtalk"] = dict(default_config["dingtalk"])
         config["dingtalk"].update(loaded.get("dingtalk") or {})
         config["cron"] = dict(default_config["cron"])
         config["cron"].update(loaded.get("cron") or {})
-        config["volcengine"] = dict(default_config["volcengine"])
-        config["volcengine"].update(loaded.get("volcengine") or {})
+
+        loaded_sources = loaded.get("domain_sources")
+        if isinstance(loaded_sources, list) and loaded_sources:
+            config["domain_sources"] = loaded_sources
+
         return config
 
-    def _save_config(self, config):
+    def _save_config(self, config: Dict[str, Any]) -> None:
         """保存配置文件"""
-        with open(self.config_file, "w", encoding="utf-8") as f:
-            json.dump(config, f, ensure_ascii=False, indent=2)
+        with open(self.config_file, "w", encoding="utf-8") as file_obj:
+            json.dump(config, file_obj, ensure_ascii=False, indent=2)
 
-    def _mask_secret(self, value, visible=4):
+    def _parse_bool(self, value: Any, default: bool = False) -> bool:
+        if isinstance(value, bool):
+            return value
+        if value is None:
+            return default
+        text = str(value).strip().lower()
+        if text in ("true", "1", "yes", "on"):
+            return True
+        if text in ("false", "0", "no", "off"):
+            return False
+        return default
+
+    def _mask_secret(self, value: str, visible: int = 4) -> str:
         """脱敏敏感信息"""
         if not value:
             return ""
@@ -334,15 +398,7 @@ class ssl_checker_main:
             return "*" * len(value)
         return value[:visible] + "***"
 
-    def _sanitize_config_for_output(self, config):
-        """返回给前端前整理配置"""
-        sanitized = json.loads(json.dumps(config))
-        volc_cfg = sanitized.get("volcengine", {})
-        secret_key = volc_cfg.get("secret_key", "")
-        volc_cfg["has_secret_key"] = bool(secret_key)
-        return sanitized
-
-    def _clamp_int(self, value, default, min_value, max_value):
+    def _clamp_int(self, value: Any, default: int, min_value: int, max_value: int) -> int:
         """将输入值限制在指定范围内"""
         try:
             parsed = int(value)
@@ -350,160 +406,404 @@ class ssl_checker_main:
             return default
         return max(min_value, min(parsed, max_value))
 
-    def _load_domains(self):
-        """加载本地域名列表，自动去重"""
-        domains = []
-        try:
-            with open(self.domains_file, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if line and not line.startswith("#"):
-                        domains.append(line)
-        except FileNotFoundError:
-            return []
-        seen = set()
-        unique = []
-        for d in domains:
-            key = d.lower()
-            if key not in seen:
-                seen.add(key)
-                unique.append(d)
-        return unique
+    def _sanitize_source_for_output(self, source: Dict[str, Any], index: int) -> Optional[Dict[str, Any]]:
+        source_type = source.get("type")
+        if source_type not in SOURCE_TYPES:
+            return None
 
-    def _get_domains_from_volcengine(self, config):
-        """从火山引擎 CDN 拉取域名列表"""
-        volc_cfg = config.get("volcengine", {})
-        access_key = volc_cfg.get("access_key", "").strip()
-        secret_key = volc_cfg.get("secret_key", "").strip()
-        region = volc_cfg.get("region", DEFAULT_REGION).strip() or DEFAULT_REGION
-        only_enabled = bool(volc_cfg.get("only_enabled", True))
+        source_id = str(source.get("id") or "source_%d" % index)
+        source_name = str(source.get("name") or "来源 %d" % index).strip() or "来源 %d" % index
+        enabled = self._parse_bool(source.get("enabled"), True)
+        raw_config = source.get("config") or {}
+
+        if source_type == "local_file":
+            content = raw_config.get("content", "")
+            if not isinstance(content, str):
+                content = ""
+            domains, err = _parse_local_domains_content(content)
+            return {
+                "id": source_id,
+                "name": source_name,
+                "type": source_type,
+                "enabled": enabled,
+                "config": {
+                    "content": content,
+                    "domain_count": len(domains) if not err else 0,
+                },
+            }
+
+        access_key = str(raw_config.get("access_key") or "")
+        secret_key = str(raw_config.get("secret_key") or "")
+        return {
+            "id": source_id,
+            "name": source_name,
+            "type": source_type,
+            "enabled": enabled,
+            "config": {
+                "access_key": access_key,
+                "secret_key": "",
+                "has_secret_key": bool(secret_key),
+                "only_enabled": self._parse_bool(raw_config.get("only_enabled"), True),
+            },
+        }
+
+    def _sanitize_config_for_output(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        """返回给前端前整理配置"""
+        sanitized = {
+            "timeout": config.get("timeout", 10),
+            "warn_days": config.get("warn_days", 30),
+            "max_workers": config.get("max_workers", 10),
+            "dingtalk": dict(config.get("dingtalk") or {}),
+            "cron": dict(config.get("cron") or {}),
+            "last_check_time": config.get("last_check_time"),
+            "domain_sources": [],
+        }
+
+        for index, source in enumerate(config.get("domain_sources") or [], 1):
+            if not isinstance(source, dict):
+                continue
+            sanitized_source = self._sanitize_source_for_output(source, index)
+            if sanitized_source:
+                sanitized["domain_sources"].append(sanitized_source)
+
+        if not sanitized["domain_sources"]:
+            sanitized["domain_sources"] = [self._build_default_local_source()]
+
+        return sanitized
+
+    def _make_source_id(self, source_id: str, index: int, seen_ids: set) -> str:
+        candidate = source_id if SOURCE_ID_RE.match(source_id or "") else "source_%d" % index
+        original = candidate
+        suffix = 1
+        while candidate in seen_ids:
+            suffix += 1
+            candidate = "%s_%d" % (original, suffix)
+        seen_ids.add(candidate)
+        return candidate
+
+    def _normalize_domain_sources(
+        self, raw_sources: Any, existing_sources: List[Dict[str, Any]]
+    ) -> Tuple[List[Dict[str, Any]], str]:
+        if not isinstance(raw_sources, list):
+            return [], "域名来源配置格式错误"
+        if not raw_sources:
+            return [], "请至少配置一个域名来源"
+
+        existing_map = {}
+        for source in existing_sources or []:
+            if isinstance(source, dict):
+                source_id = str(source.get("id") or "").strip()
+                if source_id:
+                    existing_map[source_id] = source
+
+        normalized_sources: List[Dict[str, Any]] = []
+        seen_ids = set()
+        seen_names = set()
+
+        for index, raw_source in enumerate(raw_sources, 1):
+            if not isinstance(raw_source, dict):
+                return [], "第 %d 个来源配置格式错误" % index
+
+            source_type = raw_source.get("type")
+            if source_type not in SOURCE_TYPES:
+                return [], "第 %d 个来源类型不支持" % index
+
+            source_name = str(raw_source.get("name") or "").strip()
+            if not source_name:
+                return [], "第 %d 个来源名称不能为空" % index
+            if len(source_name) > 40:
+                return [], "来源「%s」名称不能超过 40 个字符" % source_name
+            name_key = source_name.lower()
+            if name_key in seen_names:
+                return [], "来源名称不能重复：%s" % source_name
+            seen_names.add(name_key)
+
+            raw_source_id = str(raw_source.get("id") or "").strip()
+            source_id = self._make_source_id(raw_source_id, index, seen_ids)
+            enabled = self._parse_bool(raw_source.get("enabled"), True)
+            raw_config = raw_source.get("config") or {}
+            if not isinstance(raw_config, dict):
+                return [], "来源「%s」配置格式错误" % source_name
+
+            if source_type == "local_file":
+                content = raw_config.get("content", "")
+                if not isinstance(content, str):
+                    return [], "来源「%s」的本地文件内容格式错误" % source_name
+                _, parse_error = _parse_local_domains_content(content)
+                if parse_error:
+                    return [], "来源「%s」%s" % (source_name, parse_error)
+                normalized_config = {"content": content}
+            else:
+                existing_source = existing_map.get(raw_source_id) or existing_map.get(source_id) or {}
+                existing_config = existing_source.get("config") or {}
+                access_key = str(raw_config.get("access_key") or "").strip()
+                secret_key = str(raw_config.get("secret_key") or "").strip()
+                has_secret_key = self._parse_bool(raw_config.get("has_secret_key"), False)
+                if secret_key == "***":
+                    secret_key = ""
+                if not secret_key and has_secret_key:
+                    secret_key = str(existing_config.get("secret_key") or "")
+                only_enabled = self._parse_bool(raw_config.get("only_enabled"), True)
+
+                if not access_key:
+                    return [], "来源「%s」的 AccessKey 不能为空" % source_name
+                if not secret_key:
+                    return [], "来源「%s」的 SecretKey 不能为空" % source_name
+
+                normalized_config = {
+                    "access_key": access_key,
+                    "secret_key": secret_key,
+                    "only_enabled": only_enabled,
+                }
+
+            normalized_sources.append(
+                {
+                    "id": source_id,
+                    "name": source_name,
+                    "type": source_type,
+                    "enabled": enabled,
+                    "config": normalized_config,
+                }
+            )
+
+        return normalized_sources, ""
+
+    def _get_first_local_source(self, config: Dict[str, Any]) -> Tuple[Optional[int], Optional[Dict[str, Any]]]:
+        for index, source in enumerate(config.get("domain_sources") or []):
+            if isinstance(source, dict) and source.get("type") == "local_file":
+                return index, source
+        return None, None
+
+    def _load_domains(self) -> List[str]:
+        """兼容旧接口：返回第一个本地来源的域名列表"""
+        config = self._load_config()
+        _, source = self._get_first_local_source(config)
+        if not source:
+            return []
+        domains, _ = _parse_local_domains_content((source.get("config") or {}).get("content", ""))
+        return domains
+
+    def _resolve_local_source_domains(self, source: Dict[str, Any]) -> Tuple[List[str], str]:
+        content = str((source.get("config") or {}).get("content") or "")
+        return _parse_local_domains_content(content)
+
+    def _get_domains_from_volcengine(
+        self, source: Dict[str, Any], timeout: int
+    ) -> Tuple[List[str], str]:
+        source_name = source.get("name") or "火山引擎来源"
+        volc_cfg = source.get("config") or {}
+        access_key = str(volc_cfg.get("access_key") or "").strip()
+        secret_key = str(volc_cfg.get("secret_key") or "").strip()
+        only_enabled = self._parse_bool(volc_cfg.get("only_enabled"), True)
 
         if not access_key or not secret_key:
-            return [], "请先配置火山引擎 AccessKey / SecretKey"
+            return [], "的 AccessKey / SecretKey 未配置完整"
 
         try:
             domains = list_cdn_domains(
                 access_key=access_key,
                 secret_key=secret_key,
-                region=region,
+                region=DEFAULT_REGION,
                 only_enabled=only_enabled,
-                timeout=int(config.get("timeout", 10)),
+                timeout=timeout,
             )
-        except VolcengineError as e:
+        except VolcengineError as exc:
             logger.warning(
-                "拉取火山引擎 CDN 域名失败 source=volcengine ak=%s msg=%s",
+                "拉取火山引擎 CDN 域名失败 source=%s ak=%s msg=%s",
+                source_name,
                 self._mask_secret(access_key),
-                str(e),
+                str(exc),
             )
-            return [], str(e)
+            return [], "拉取失败: %s" % str(exc)
         except Exception:
-            logger.exception("拉取火山引擎 CDN 域名异常")
-            return [], "拉取火山引擎 CDN 域名失败，请稍后重试或检查日志"
+            logger.exception("拉取火山引擎 CDN 域名异常 source=%s", source_name)
+            return [], "拉取失败，请稍后重试或检查日志"
 
         return domains, ""
 
-    def _resolve_domains(self, config):
-        """根据配置选择域名来源"""
-        source = config.get("domain_source", "local")
-        if source == "volcengine":
-            domains, err = self._get_domains_from_volcengine(config)
+    def _resolve_domains(self, config: Dict[str, Any]) -> Tuple[List[str], str]:
+        """聚合所有启用的域名来源并去重"""
+        sources = [
+            source
+            for source in (config.get("domain_sources") or [])
+            if isinstance(source, dict) and self._parse_bool(source.get("enabled"), True)
+        ]
+        if not sources:
+            return [], "请至少启用一个域名来源"
+
+        timeout = int(config.get("timeout", 10))
+        aggregated: List[str] = []
+        seen = set()
+        errors: List[str] = []
+
+        for source in sources:
+            source_name = str(source.get("name") or "未命名来源")
+            source_type = source.get("type")
+            if source_type == "local_file":
+                domains, err = self._resolve_local_source_domains(source)
+            elif source_type == "volcengine_cdn":
+                domains, err = self._get_domains_from_volcengine(source, timeout)
+            else:
+                domains, err = [], "类型不支持"
+
             if err:
-                return [], err
-            if not domains:
-                return [], "火山引擎 CDN 域名列表为空，请检查过滤条件或账号配置"
-            return domains, ""
+                errors.append("来源「%s」%s" % (source_name, err))
+                continue
 
-        domains = self._load_domains()
-        if not domains:
-            return [], "域名列表为空，请先在「域名管理」中添加域名"
-        return domains, ""
+            for domain in domains:
+                key = domain.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                aggregated.append(domain)
 
-    def _result_to_dict(self, r):
+        if errors:
+            return [], "；".join(errors)
+        if not aggregated:
+            return [], "未从任何启用的来源中获取到有效域名，请检查来源配置"
+        return aggregated, ""
+
+    def _result_to_dict(self, result: CertResult) -> Dict[str, Any]:
         """将 CertResult 转为可序列化的字典"""
         return {
-            "domain": r.domain,
-            "hostname": r.hostname,
-            "port": r.port,
-            "issuer": r.issuer or "",
-            "subject": r.subject or "",
-            "san_list": r.san_list,
-            "valid_from": r.valid_from.strftime("%Y-%m-%d %H:%M:%S") if r.valid_from else "",
-            "valid_until": r.valid_until.strftime("%Y-%m-%d %H:%M:%S") if r.valid_until else "",
-            "days_remaining": r.days_remaining,
-            "status": r.status,
-            "error": r.error or "",
+            "domain": result.domain,
+            "hostname": result.hostname,
+            "port": result.port,
+            "issuer": result.issuer or "",
+            "subject": result.subject or "",
+            "san_list": result.san_list,
+            "valid_from": result.valid_from.strftime("%Y-%m-%d %H:%M:%S") if result.valid_from else "",
+            "valid_until": result.valid_until.strftime("%Y-%m-%d %H:%M:%S") if result.valid_until else "",
+            "days_remaining": result.days_remaining,
+            "status": result.status,
+            "error": result.error or "",
         }
 
-    def _make_summary(self, results):
+    def _make_summary(self, results: List[CertResult]) -> Dict[str, Any]:
         """生成检查结果汇总"""
         return {
             "total": len(results),
-            "valid": sum(1 for r in results if r.status == "有效"),
-            "expiring": sum(1 for r in results if r.status == "即将过期"),
-            "expired": sum(1 for r in results if r.status == "已过期"),
-            "error": sum(1 for r in results if r.status == "错误"),
+            "valid": sum(1 for result in results if result.status == "有效"),
+            "expiring": sum(1 for result in results if result.status == "即将过期"),
+            "expired": sum(1 for result in results if result.status == "已过期"),
+            "error": sum(1 for result in results if result.status == "错误"),
             "check_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    # ---------- 插件 API 方法 ----------
+    def _get_saved_volcengine_source(self, config: Dict[str, Any], source_id: str) -> Dict[str, Any]:
+        for source in config.get("domain_sources") or []:
+            if not isinstance(source, dict):
+                continue
+            if source.get("id") == source_id and source.get("type") == "volcengine_cdn":
+                return source
+        return {}
 
-    def GetConfig(self, get):
+    def _build_volcengine_config_from_request(
+        self, get: Any, config: Dict[str, Any]
+    ) -> Tuple[Dict[str, Any], str]:
+        source_id = str(getattr(get, "source_id", "") or "").strip()
+        saved_source = self._get_saved_volcengine_source(config, source_id) if source_id else {}
+        saved_config = saved_source.get("config") or {}
+
+        access_key = getattr(get, "access_key", None)
+        if access_key is None:
+            access_key = saved_config.get("access_key", "")
+        access_key = str(access_key or "").strip()
+
+        secret_key = getattr(get, "secret_key", None)
+        has_secret_key = self._parse_bool(getattr(get, "has_secret_key", None), False)
+        if secret_key is None:
+            secret_key = saved_config.get("secret_key", "")
+        else:
+            secret_key = str(secret_key or "").strip()
+            if not secret_key and has_secret_key:
+                secret_key = saved_config.get("secret_key", "")
+            if secret_key == "***":
+                secret_key = saved_config.get("secret_key", "")
+
+        only_enabled = getattr(get, "only_enabled", None)
+        if only_enabled is None:
+            only_enabled = saved_config.get("only_enabled", True)
+        only_enabled = self._parse_bool(only_enabled, True)
+
+        if not access_key or not secret_key:
+            return {}, "请先填写并保存火山引擎 AccessKey / SecretKey"
+
+        return {
+            "access_key": access_key,
+            "secret_key": secret_key,
+            "only_enabled": only_enabled,
+        }, ""
+
+    def GetConfig(self, get: Any) -> Dict[str, Any]:
         """获取插件配置"""
         config = self._load_config()
         return {"status": True, "msg": "success", "data": self._sanitize_config_for_output(config)}
 
-    def SaveConfig(self, get):
+    def SaveConfig(self, get: Any) -> Dict[str, Any]:
         """保存配置"""
         config = self._load_config()
         config["timeout"] = self._clamp_int(getattr(get, "timeout", 10), 10, 1, 60)
         config["warn_days"] = self._clamp_int(getattr(get, "warn_days", 30), 30, 1, 365)
         config["max_workers"] = self._clamp_int(getattr(get, "max_workers", 10), 10, 1, 50)
 
-        domain_source = getattr(get, "domain_source", config.get("domain_source", "local"))
-        config["domain_source"] = domain_source if domain_source in ("local", "volcengine") else "local"
-        config["dingtalk"]["enabled"] = getattr(get, "dingtalk_enabled", "false") == "true"
-        config["dingtalk"]["webhook"] = getattr(get, "dingtalk_webhook", "")
-        config["dingtalk"]["secret"] = getattr(get, "dingtalk_secret", "")
+        if hasattr(get, "domain_sources_json"):
+            raw_sources_text = getattr(get, "domain_sources_json", "")
+            try:
+                raw_sources = json.loads(raw_sources_text or "[]")
+            except ValueError:
+                return {"status": False, "msg": "域名来源配置不是合法的 JSON"}
 
-        volc_cfg = config.get("volcengine", {})
-        incoming_ak = getattr(get, "vol_access_key", None)
-        if incoming_ak is not None:
-            incoming_ak = incoming_ak.strip()
-            if incoming_ak and incoming_ak != "***":
-                volc_cfg["access_key"] = incoming_ak
-        incoming_sk = getattr(get, "vol_secret_key", None)
-        if incoming_sk is not None:
-            incoming_sk = incoming_sk.strip()
-            if incoming_sk and incoming_sk != "***":
-                volc_cfg["secret_key"] = incoming_sk
-        incoming_region = getattr(get, "vol_region", None)
-        if incoming_region is not None:
-            volc_cfg["region"] = incoming_region.strip() or DEFAULT_REGION
-        incoming_only_enabled = getattr(get, "vol_only_enabled", None)
-        if incoming_only_enabled is not None:
-            volc_cfg["only_enabled"] = incoming_only_enabled == "true"
-        config["volcengine"] = volc_cfg
+            normalized_sources, error = self._normalize_domain_sources(
+                raw_sources, config.get("domain_sources") or []
+            )
+            if error:
+                return {"status": False, "msg": error}
+            config["domain_sources"] = normalized_sources
+
+        config["dingtalk"]["enabled"] = self._parse_bool(
+            getattr(get, "dingtalk_enabled", config.get("dingtalk", {}).get("enabled", False)),
+            False,
+        )
+        config["dingtalk"]["webhook"] = str(
+            getattr(get, "dingtalk_webhook", config.get("dingtalk", {}).get("webhook", "")) or ""
+        ).strip()
+        config["dingtalk"]["secret"] = str(
+            getattr(get, "dingtalk_secret", config.get("dingtalk", {}).get("secret", "")) or ""
+        ).strip()
 
         self._save_config(config)
         return {"status": True, "msg": "配置已保存"}
 
-    def GetDomains(self, get):
-        """获取域名列表文件内容"""
-        try:
-            with open(self.domains_file, "r", encoding="utf-8") as f:
-                content = f.read()
-        except FileNotFoundError:
-            content = "# SSL 证书检查 - 域名列表\n# 每行一个域名，以 # 开头的行为注释\n# 支持自定义端口: 域名:端口号\n"
+    def GetDomains(self, get: Any) -> Dict[str, Any]:
+        """兼容旧接口：获取第一个本地来源的内容"""
+        config = self._load_config()
+        _, source = self._get_first_local_source(config)
+        content = DEFAULT_LOCAL_SOURCE_CONTENT
+        if source:
+            content = str((source.get("config") or {}).get("content") or DEFAULT_LOCAL_SOURCE_CONTENT)
         return {"status": True, "msg": "success", "data": {"content": content}}
 
-    def SaveDomains(self, get):
-        """保存域名列表"""
+    def SaveDomains(self, get: Any) -> Dict[str, Any]:
+        """兼容旧接口：保存到第一个本地来源"""
         content = getattr(get, "content", "")
-        with open(self.domains_file, "w", encoding="utf-8") as f:
-            f.write(content)
+        if not isinstance(content, str):
+            return {"status": False, "msg": "域名列表内容格式错误"}
+        _, error = _parse_local_domains_content(content)
+        if error:
+            return {"status": False, "msg": error}
+
+        config = self._load_config()
+        index, source = self._get_first_local_source(config)
+        if source is None:
+            config["domain_sources"].append(self._build_default_local_source())
+            index, source = self._get_first_local_source(config)
+        source["config"] = {"content": content}
+        config["domain_sources"][index] = source
+        self._save_config(config)
         return {"status": True, "msg": "域名列表已保存"}
 
-    def CheckAll(self, get):
+    def CheckAll(self, get: Any) -> Dict[str, Any]:
         """执行证书检查，缓存结果并返回"""
         config = self._load_config()
         domains, err = self._resolve_domains(config)
@@ -517,92 +817,48 @@ class ssl_checker_main:
             max_workers=config.get("max_workers", 10),
         )
 
-        results_data = [self._result_to_dict(r) for r in results]
+        results_data = [self._result_to_dict(result) for result in results]
         summary = self._make_summary(results)
-
-        # 缓存结果
         cache = {"summary": summary, "results": results_data}
-        with open(self.results_file, "w", encoding="utf-8") as f:
-            json.dump(cache, f, ensure_ascii=False, indent=2)
+        with open(self.results_file, "w", encoding="utf-8") as file_obj:
+            json.dump(cache, file_obj, ensure_ascii=False, indent=2)
 
-        # 更新最后检查时间
         config["last_check_time"] = summary["check_time"]
         self._save_config(config)
 
-        # 发送钉钉通知（即将过期或已过期时）
         dt_cfg = config.get("dingtalk", {})
         if dt_cfg.get("enabled") and dt_cfg.get("webhook"):
-            attention = [r for r in results if r.status in ("即将过期", "已过期")]
+            attention = [result for result in results if result.status in ("即将过期", "已过期")]
             if attention:
                 send_dingtalk(dt_cfg["webhook"], dt_cfg.get("secret"), results)
 
         return {"status": True, "msg": "检查完成", "data": cache}
 
-    def TestVolcengine(self, get):
+    def TestVolcengine(self, get: Any) -> Dict[str, Any]:
         """测试火山引擎 CDN 凭证"""
         config = self._load_config()
-        volc_cfg = config.get("volcengine", {})
-        access_key = getattr(get, "access_key", "").strip() or volc_cfg.get("access_key", "")
-        secret_key = getattr(get, "secret_key", "").strip()
-        if not secret_key or secret_key == "***":
-            secret_key = volc_cfg.get("secret_key", "")
-        region = getattr(get, "region", "").strip() or volc_cfg.get("region", DEFAULT_REGION)
-
-        if not access_key or not secret_key:
-            return {"status": False, "msg": "请先填写并保存火山引擎 AccessKey / SecretKey"}
+        volc_cfg, error = self._build_volcengine_config_from_request(get, config)
+        if error:
+            return {"status": False, "msg": error}
 
         ok, message, _ = verify_credentials(
-            access_key=access_key,
-            secret_key=secret_key,
-            region=region,
+            access_key=volc_cfg["access_key"],
+            secret_key=volc_cfg["secret_key"],
+            region=DEFAULT_REGION,
             timeout=int(config.get("timeout", 10)),
         )
         return {"status": ok, "msg": message}
 
-    def PreviewVolcengineDomains(self, get):
-        """预览火山引擎 CDN 域名列表"""
-        config = self._load_config()
-        volc_cfg = config.get("volcengine", {})
-        access_key = getattr(get, "access_key", "").strip() or volc_cfg.get("access_key", "")
-        secret_key = getattr(get, "secret_key", "").strip()
-        if not secret_key or secret_key == "***":
-            secret_key = volc_cfg.get("secret_key", "")
-        region = getattr(get, "region", "").strip() or volc_cfg.get("region", DEFAULT_REGION)
-        only_enabled = getattr(get, "only_enabled", "true") == "true"
-
-        if not access_key or not secret_key:
-            return {"status": False, "msg": "请先填写并保存火山引擎 AccessKey / SecretKey"}
-
-        try:
-            domains = list_cdn_domains(
-                access_key=access_key,
-                secret_key=secret_key,
-                region=region,
-                only_enabled=only_enabled,
-                timeout=int(config.get("timeout", 10)),
-            )
-        except VolcengineError as e:
-            return {"status": False, "msg": str(e)}
-        except Exception:
-            logger.exception("预览火山引擎 CDN 域名异常")
-            return {"status": False, "msg": "预览失败，请稍后重试或检查日志"}
-
-        return {
-            "status": True,
-            "msg": "success",
-            "data": {"total": len(domains), "items": domains[:20]},
-        }
-
-    def GetResults(self, get):
+    def GetResults(self, get: Any) -> Dict[str, Any]:
         """获取上次缓存的检查结果"""
         try:
-            with open(self.results_file, "r", encoding="utf-8") as f:
-                cache = json.load(f)
+            with open(self.results_file, "r", encoding="utf-8") as file_obj:
+                cache = json.load(file_obj)
             return {"status": True, "msg": "success", "data": cache}
         except (FileNotFoundError, json.JSONDecodeError):
             return {"status": False, "msg": "暂无检查记录，请先点击「立即检查」"}
 
-    def TestDingtalk(self, get):
+    def TestDingtalk(self, get: Any) -> Dict[str, Any]:
         """发送钉钉测试通知"""
         config = self._load_config()
         webhook = config["dingtalk"].get("webhook", "")
@@ -612,12 +868,12 @@ class ssl_checker_main:
         if not _is_allowed_dingtalk_webhook(webhook):
             return {"status": False, "msg": "Webhook 地址不合法，仅支持钉钉官方机器人地址"}
 
-        # 构建测试消息
         test_msg = {
             "msgtype": "markdown",
             "markdown": {
                 "title": "SSL证书监控 - 测试通知",
-                "text": "## SSL证书监控插件\n\n钉钉通知配置测试成功！\n\n---\n\n发送时间: %s" % datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "text": "## SSL证书监控插件\n\n钉钉通知配置测试成功！\n\n---\n\n发送时间: %s"
+                % datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             },
         }
 
@@ -629,7 +885,8 @@ class ssl_checker_main:
 
         data = json.dumps(test_msg).encode("utf-8")
         req = urllib.request.Request(
-            url, data=data,
+            url,
+            data=data,
             headers={"Content-Type": "application/json; charset=utf-8"},
             method="POST",
         )
@@ -639,36 +896,36 @@ class ssl_checker_main:
                 body = json.loads(resp.read().decode("utf-8"))
                 if body.get("errcode") == 0:
                     return {"status": True, "msg": "测试通知发送成功"}
-                else:
-                    return {"status": False, "msg": "钉钉返回错误: %s" % body.get("errmsg", str(body))}
+                return {"status": False, "msg": "钉钉返回错误: %s" % body.get("errmsg", str(body))}
         except Exception as e:
             return {"status": False, "msg": "发送失败: %s" % str(e)}
 
-    def SetCron(self, get):
+    def SetCron(self, get: Any) -> Dict[str, Any]:
         """创建或删除定时检查任务"""
         import subprocess
-        config = self._load_config()
-        enabled = getattr(get, "enabled", "false") == "true"
-        cron_expression = getattr(get, "cron_expression", "0 */1 * * *").strip()
 
-        # 定时任务执行的脚本
+        config = self._load_config()
+        enabled = self._parse_bool(getattr(get, "enabled", "false"), False)
+        cron_expression = str(getattr(get, "cron_expression", "0 */1 * * *") or "").strip()
+
         shell_cmd = "/www/server/panel/pyenv/bin/python3 /www/server/panel/plugin/ssl_checker/ssl_checker_main.py cron_run"
         cron_marker = "# SSL_CHECKER_CRON"
 
-        # 读取现有 crontab
         try:
             result = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
             old_cron = result.stdout if result.returncode == 0 else ""
         except Exception:
             old_cron = ""
-        # 移除旧的本插件任务
-        new_lines = [line for line in old_cron.split("\n") if line.strip() and cron_marker not in line]
+
+        new_lines = [
+            line for line in old_cron.split("\n") if line.strip() and cron_marker not in line
+        ]
 
         if not enabled:
             new_cron = "\n".join(new_lines) + "\n" if new_lines else ""
             try:
-                p = subprocess.Popen(["crontab", "-"], stdin=subprocess.PIPE, text=True)
-                p.communicate(input=new_cron)
+                process = subprocess.Popen(["crontab", "-"], stdin=subprocess.PIPE, text=True)
+                process.communicate(input=new_cron)
             except Exception:
                 pass
             config["cron"]["enabled"] = False
@@ -676,22 +933,20 @@ class ssl_checker_main:
             self._save_config(config)
             return {"status": True, "msg": "定时任务已关闭"}
 
-        # 验证 cron 表达式格式（5 个字段）
         parts = cron_expression.split()
         if len(parts) != 5:
             return {"status": False, "msg": "Cron 表达式格式错误，需要 5 个字段（分 时 日 月 周）"}
-        if any((not VALID_CRON_FIELD_RE.match(part)) for part in parts):
+        if any(not VALID_CRON_FIELD_RE.match(part) for part in parts):
             return {"status": False, "msg": "Cron 表达式仅支持数字、*、/、,、-"}
 
-        # 添加新的定时任务
         cron_line = "%s %s %s" % (cron_expression, shell_cmd, cron_marker)
         new_lines.append(cron_line)
         new_cron = "\n".join(new_lines) + "\n"
 
         try:
-            p = subprocess.Popen(["crontab", "-"], stdin=subprocess.PIPE, text=True)
-            p.communicate(input=new_cron)
-            if p.returncode != 0:
+            process = subprocess.Popen(["crontab", "-"], stdin=subprocess.PIPE, text=True)
+            process.communicate(input=new_cron)
+            if process.returncode != 0:
                 return {"status": False, "msg": "写入 crontab 失败"}
         except Exception as e:
             return {"status": False, "msg": "创建定时任务失败: %s" % str(e)}
@@ -701,7 +956,7 @@ class ssl_checker_main:
         self._save_config(config)
         return {"status": True, "msg": "定时任务已开启（%s）" % cron_expression}
 
-    def CronRun(self, get=None):
+    def CronRun(self, get: Any = None) -> None:
         """定时任务入口：检查所有域名 + 发送钉钉通知"""
         config = self._load_config()
         domains, err = self._resolve_domains(config)
@@ -716,54 +971,60 @@ class ssl_checker_main:
             max_workers=config.get("max_workers", 10),
         )
 
-        # 缓存结果
-        results_data = [self._result_to_dict(r) for r in results]
+        results_data = [self._result_to_dict(result) for result in results]
         summary = self._make_summary(results)
         cache = {"summary": summary, "results": results_data}
-        with open(self.results_file, "w", encoding="utf-8") as f:
-            json.dump(cache, f, ensure_ascii=False, indent=2)
+        with open(self.results_file, "w", encoding="utf-8") as file_obj:
+            json.dump(cache, file_obj, ensure_ascii=False, indent=2)
 
         config["last_check_time"] = summary["check_time"]
         self._save_config(config)
 
-        # 发送钉钉通知
         dt_cfg = config.get("dingtalk", {})
         if dt_cfg.get("enabled") and dt_cfg.get("webhook"):
-            attention = [r for r in results if r.status in ("即将过期", "已过期")]
+            attention = [result for result in results if result.status in ("即将过期", "已过期")]
             if attention:
                 send_dingtalk(dt_cfg["webhook"], dt_cfg.get("secret"), results)
 
-    def ExportCsv(self, get):
+    def ExportCsv(self, get: Any) -> Dict[str, Any]:
         """导出检查结果为 CSV 内容"""
         try:
-            with open(self.results_file, "r", encoding="utf-8") as f:
-                cache = json.load(f)
+            with open(self.results_file, "r", encoding="utf-8") as file_obj:
+                cache = json.load(file_obj)
         except (FileNotFoundError, json.JSONDecodeError):
             return {"status": False, "msg": "暂无检查记录"}
 
         output = io.StringIO()
         fieldnames = [
-            "domain", "issuer", "subject", "valid_from", "valid_until",
-            "days_remaining", "status", "error",
+            "domain",
+            "issuer",
+            "subject",
+            "valid_from",
+            "valid_until",
+            "days_remaining",
+            "status",
+            "error",
         ]
         writer = csv.DictWriter(output, fieldnames=fieldnames)
         writer.writeheader()
-        for r in cache.get("results", []):
-            writer.writerow({
-                "domain": r["domain"],
-                "issuer": r["issuer"],
-                "subject": r["subject"],
-                "valid_from": r["valid_from"],
-                "valid_until": r["valid_until"],
-                "days_remaining": r["days_remaining"] if r["days_remaining"] is not None else "",
-                "status": r["status"],
-                "error": r["error"],
-            })
+        for result in cache.get("results", []):
+            writer.writerow(
+                {
+                    "domain": result["domain"],
+                    "issuer": result["issuer"],
+                    "subject": result["subject"],
+                    "valid_from": result["valid_from"],
+                    "valid_until": result["valid_until"],
+                    "days_remaining": result["days_remaining"]
+                    if result["days_remaining"] is not None
+                    else "",
+                    "status": result["status"],
+                    "error": result["error"],
+                }
+            )
 
         return {"status": True, "msg": "success", "data": {"csv": output.getvalue()}}
 
-
-# =============== 命令行入口（供定时任务调用） ===============
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "cron_run":

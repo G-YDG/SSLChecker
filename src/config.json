@@ -2,7 +2,17 @@
   "timeout": 10,
   "warn_days": 30,
   "max_workers": 10,
-  "domain_source": "local",
+  "domain_sources": [
+    {
+      "id": "local_default",
+      "name": "本地文件 1",
+      "type": "local_file",
+      "enabled": true,
+      "config": {
+        "content": "# 每行一个域名，以 # 开头的行为注释\n# 支持自定义端口: example.com:8443\n"
+      }
+    }
+  ],
   "dingtalk": {
     "enabled": false,
     "webhook": "",
@@ -11,12 +21,6 @@
   "cron": {
     "enabled": false,
     "cron_expression": "0 */1 * * *"
-  },
-  "volcengine": {
-    "access_key": "",
-    "secret_key": "",
-    "region": "cn-north-1",
-    "only_enabled": true
   },
   "last_check_time": null
 }

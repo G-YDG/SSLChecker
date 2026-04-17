@@ -41,18 +41,22 @@
     .ssl-table .error-cell { color: #999; font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
     .ssl-table .error-cell:hover { color: #20a53a; text-decoration: underline; }
 
-    .ssl-form { max-width: 600px; }
+    .ssl-form { max-width: 760px; }
     .ssl-form .form-row { margin-bottom: 15px; }
     .ssl-form label { display: block; margin-bottom: 5px; font-weight: bold; color: #333; font-size: 14px; }
     .ssl-form label .tip { font-weight: normal; color: #999; font-size: 12px; margin-left: 8px; }
-    .ssl-form input[type="text"], .ssl-form input[type="number"] {
+    .ssl-form input[type="text"], .ssl-form input[type="number"], .ssl-form textarea {
         width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 3px;
         font-size: 14px; box-sizing: border-box;
+    }
+    .ssl-form textarea {
+        min-height: 260px; resize: vertical; font-family: Consolas, Monaco, 'Courier New', monospace;
+        line-height: 1.6;
     }
     .ssl-form select {
         padding: 8px 10px; border: 1px solid #ddd; border-radius: 3px; font-size: 14px;
     }
-    .ssl-form .form-btns { margin-top: 20px; display: flex; gap: 10px; }
+    .ssl-form .form-btns { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
 
     .ssl-switch { position: relative; display: inline-block; width: 44px; height: 22px; }
     .ssl-switch input { opacity: 0; width: 0; height: 0; }
@@ -67,21 +71,7 @@
     .ssl-switch input:checked + .slider { background: #20a53a; }
     .ssl-switch input:checked + .slider:before { transform: translateX(22px); }
 
-    .ssl-domains-editor {
-        width: 100%; height: 450px; font-family: Consolas, Monaco, 'Courier New', monospace;
-        font-size: 13px; line-height: 1.6; padding: 10px; border: 1px solid #ddd;
-        border-radius: 3px; resize: vertical; box-sizing: border-box;
-        overflow-y: auto;
-    }
-
     .ssl-filter { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-    .ssl-source-panels { margin-top: 15px; }
-    .ssl-source-panel { display: none; }
-    .ssl-source-panel.active { display: block; }
-    .ssl-preview-box {
-        margin-top: 15px; padding: 12px; border: 1px solid #eee; border-radius: 4px;
-        background: #fafafa; color: #555; font-size: 13px; white-space: pre-wrap;
-    }
     .filter-btn {
         padding: 4px 14px; border: 1px solid #ddd; border-radius: 15px; cursor: pointer;
         font-size: 13px; color: #666; background: #fff; transition: .2s; display: inline-block;
@@ -98,6 +88,53 @@
     .ssl-empty .icon { font-size: 48px; margin-bottom: 15px; }
     .ssl-empty .text { font-size: 14px; }
 
+    .ssl-sources-layout {
+        display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 18px; align-items: start;
+    }
+    .ssl-sources-list, .ssl-source-editor-card {
+        border: 1px solid #eee; border-radius: 6px; background: #fff;
+    }
+    .ssl-sources-list-header, .ssl-source-editor-header {
+        display: flex; justify-content: space-between; align-items: center; padding: 14px 16px;
+        border-bottom: 1px solid #f0f0f0;
+    }
+    .ssl-sources-list-header h3, .ssl-source-editor-header h3 {
+        margin: 0; font-size: 15px; color: #333;
+    }
+    .ssl-sources-list-body { padding: 10px; max-height: 640px; overflow-y: auto; }
+    .ssl-source-item {
+        border: 1px solid #eee; border-radius: 6px; padding: 12px; margin-bottom: 10px; cursor: pointer;
+        transition: all .2s; background: #fff;
+    }
+    .ssl-source-item:hover { border-color: #20a53a; box-shadow: 0 2px 8px rgba(32, 165, 58, .08); }
+    .ssl-source-item.active { border-color: #20a53a; background: #f6fff8; }
+    .ssl-source-item-top, .ssl-source-item-bottom {
+        display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .ssl-source-item-name { font-size: 14px; color: #333; font-weight: bold; }
+    .ssl-source-item-type { color: #999; font-size: 12px; margin-top: 4px; }
+    .ssl-source-item-meta { color: #999; font-size: 12px; margin-top: 8px; }
+    .ssl-source-item-actions { display: flex; gap: 8px; }
+    .ssl-source-editor-body { padding: 16px; }
+    .ssl-inline-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .ssl-source-type-tabs { display: flex; gap: 10px; flex-wrap: wrap; }
+    .ssl-source-type-tab {
+        border: 1px solid #ddd; border-radius: 16px; padding: 5px 14px; cursor: pointer;
+        color: #666; font-size: 13px; background: #fff;
+    }
+    .ssl-source-type-tab.active { background: #20a53a; border-color: #20a53a; color: #fff; }
+    .ssl-source-type-panel { display: none; }
+    .ssl-source-type-panel.active { display: block; }
+    .ssl-source-inline-tip { color: #999; font-size: 12px; margin-top: 6px; }
+    .ssl-source-status-tag {
+        display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #666;
+        background: #f5f5f5; padding: 2px 8px; border-radius: 12px;
+    }
+    .ssl-source-status-tag.enabled { background: #edf9f0; color: #20a53a; }
+    .ssl-source-editor-empty {
+        padding: 50px 20px; text-align: center; color: #999; font-size: 14px;
+    }
+
     .btn-green {
         background: #20a53a; color: #fff; border: none; padding: 8px 20px;
         border-radius: 3px; cursor: pointer; font-size: 14px;
@@ -108,10 +145,18 @@
         border-radius: 3px; cursor: pointer; font-size: 14px;
     }
     .btn-default:hover { background: #f5f5f5; }
+    .btn-danger {
+        background: #fff2f0; color: #d4380d; border: 1px solid #ffccc7; padding: 8px 20px;
+        border-radius: 3px; cursor: pointer; font-size: 14px;
+    }
+    .btn-danger:hover { background: #fff1f0; }
+
+    @media (max-width: 1100px) {
+        .ssl-sources-layout { grid-template-columns: 1fr; }
+    }
 </style>
 
 <div class="ssl-plugin">
-    <!-- Tab 导航 -->
     <div class="ssl-tabs" id="ssl-tabs">
         <span class="active" data-tab="check">证书检查</span>
         <span data-tab="domains">域名管理</span>
@@ -120,7 +165,6 @@
         <span data-tab="settings">高级设置</span>
     </div>
 
-    <!-- Tab 1: 证书检查 -->
     <div class="tab-panel active" id="tab-check">
         <div class="ssl-toolbar">
             <div class="btns">
@@ -152,60 +196,27 @@
         </div>
     </div>
 
-    <!-- Tab 2: 域名管理 -->
     <div class="tab-panel" id="tab-domains">
-        <div class="ssl-form" style="max-width: 760px;">
-            <div class="form-row">
-                <label>域名来源</label>
-                <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
-                    <label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">
-                        <input type="radio" name="domain-source" value="local" checked> 本地文件
-                    </label>
-                    <label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">
-                        <input type="radio" name="domain-source" value="volcengine"> 火山引擎 CDN
-                    </label>
+        <div class="ssl-sources-layout">
+            <div class="ssl-sources-list">
+                <div class="ssl-sources-list-header">
+                    <h3>域名来源列表</h3>
+                    <button class="btn-green" onclick="sslAddSource()">新增来源</button>
                 </div>
+                <div class="ssl-sources-list-body" id="sources-list-container"></div>
             </div>
-        </div>
-
-        <div class="ssl-source-panels">
-            <div class="ssl-source-panel active" id="domain-source-local">
-                <div style="margin-bottom:10px;color:#666;font-size:13px;">
-                    每行一个域名，以 <code>#</code> 开头的行为注释，支持自定义端口（如 <code>example.com:8443</code>）
+            <div class="ssl-source-editor-card">
+                <div class="ssl-source-editor-header">
+                    <h3>来源配置</h3>
+                    <button class="btn-default" onclick="sslCloneSelectedSource()">复制当前来源</button>
                 </div>
-                <textarea class="ssl-domains-editor" id="domains-textarea"></textarea>
-                <div style="margin-top:15px;">
-                    <button class="btn-green" onclick="sslSaveDomains()">保存域名列表</button>
-                </div>
-            </div>
-
-            <div class="ssl-source-panel" id="domain-source-volcengine">
-                <div class="ssl-form" style="max-width: 760px;">
-                    <div class="form-row">
-                        <label>AccessKey</label>
-                        <input type="text" id="vol-access-key" placeholder="请输入火山引擎 AccessKey">
-                    </div>
-                    <div class="form-row">
-                        <label>SecretKey <span class="tip">已保存的信息会直接显示，修改后保存即可</span></label>
-                        <input type="text" id="vol-secret-key" placeholder="请输入火山引擎 SecretKey">
-                    </div>
-                    <div class="form-row">
-                        <label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">
-                            <input type="checkbox" id="vol-only-enabled" checked> 仅拉取状态正常、已启用的加速域名
-                        </label>
-                    </div>
-                    <div class="form-btns">
-                        <button class="btn-green" onclick="sslSaveSourceConfig()">保存配置</button>
-                        <button class="btn-default" onclick="sslTestVolcengine()">测试连接</button>
-                        <button class="btn-default" onclick="sslPreviewVolcengineDomains()">预览域名</button>
-                    </div>
-                    <div class="ssl-preview-box" id="vol-preview-box" style="display:none;"></div>
+                <div class="ssl-source-editor-body" id="source-editor-container">
+                    <div class="ssl-source-editor-empty">请选择左侧来源进行编辑，或点击「新增来源」。</div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Tab 3: 钉钉通知 -->
     <div class="tab-panel" id="tab-dingtalk">
         <div class="ssl-form">
             <div class="form-row">
@@ -230,7 +241,6 @@
         </div>
     </div>
 
-    <!-- Tab 4: 定时任务 -->
     <div class="tab-panel" id="tab-cron">
         <div class="ssl-form">
             <div class="form-row">
@@ -255,7 +265,7 @@
                 <input type="text" id="cron-expression" placeholder="0 */1 * * *" style="width:260px;font-family:Consolas,Monaco,monospace;">
             </div>
             <div style="margin-top:10px;color:#999;font-size:13px;">
-                开启后将自动定时检查所有域名证书，如有即将过期或已过期的域名，会通过钉钉发送告警通知。
+                开启后将自动定时检查所有启用来源的域名证书，如有即将过期或已过期的域名，会通过钉钉发送告警通知。
             </div>
             <div class="form-btns">
                 <button class="btn-green" onclick="sslSaveCron()">保存定时任务</button>
@@ -263,7 +273,6 @@
         </div>
     </div>
 
-    <!-- Tab 5: 高级设置 -->
     <div class="tab-panel" id="tab-settings">
         <div class="ssl-form">
             <div class="form-row">
@@ -286,46 +295,295 @@
 </div>
 
 <script>
-// ============ 工具函数 ============
-
-var _sslResultsCache = null; // 缓存检查结果用于筛选
+var _sslResultsCache = null;
 var _sslCurrentFilter = 'all';
+var _sslConfigCache = null;
+var _sslDomainSources = [];
+var _sslSelectedSourceId = null;
+var _sslSourceIdCounter = 1;
 
 function sslApi(method, params, callback) {
     $.post('/plugin?action=a&name=ssl_checker&s=' + method, params, function(res) {
         if (typeof res === 'string') {
-            try { res = JSON.parse(res); } catch(e) {}
+            try { res = JSON.parse(res); } catch (e) {}
         }
-        callback(res);
+        callback(res || {});
     });
 }
 
-// ============ Tab 切换 ============
+function sslCreateSourceId(prefix) {
+    _sslSourceIdCounter += 1;
+    return (prefix || 'source') + '_' + new Date().getTime() + '_' + _sslSourceIdCounter;
+}
 
-$('#ssl-tabs span').click(function() {
-    var tab = $(this).data('tab');
-    $('#ssl-tabs span').removeClass('active');
-    $(this).addClass('active');
-    $('.tab-panel').removeClass('active');
-    $('#tab-' + tab).addClass('active');
-
-    // 切换到对应 tab 时加载数据
-    if (tab === 'domains') sslLoadDomains();
-    if (tab === 'dingtalk' || tab === 'cron' || tab === 'settings') sslLoadConfig();
-});
-
-// ============ Tab 1: 证书检查 ============
-
-function sslRunCheck() {
-    var loadIdx = layer.msg('正在检查证书，请稍候...', {icon: 16, time: 0, shade: 0.3});
-    sslApi('CheckAll', {}, function(res) {
-        layer.close(loadIdx);
-        if (res.status) {
-            sslRenderResults(res.data);
-            layer.msg('检查完成', {icon: 1});
-        } else {
-            layer.msg(res.msg, {icon: 2});
+function sslDefaultLocalSource() {
+    return {
+        id: sslCreateSourceId('local'),
+        name: '本地文件 ' + (_sslDomainSources.length + 1),
+        type: 'local_file',
+        enabled: true,
+        config: {
+            content: '# 每行一个域名，以 # 开头的行为注释\n# 支持自定义端口: example.com:8443\n',
+            domain_count: 0
         }
+    };
+}
+
+function sslDefaultVolcengineSource() {
+    return {
+        id: sslCreateSourceId('volcengine'),
+        name: '火山引擎账号 ' + (_sslDomainSources.length + 1),
+        type: 'volcengine_cdn',
+        enabled: true,
+        config: {
+            access_key: '',
+            secret_key: '',
+            has_secret_key: false,
+            only_enabled: true
+        }
+    };
+}
+
+function sslCloneSource(source) {
+    return JSON.parse(JSON.stringify(source));
+}
+
+function sslEscapeHtml(text) {
+    return String(text || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function sslNormalizeSources(sources) {
+    var list = Array.isArray(sources) ? sources : [];
+    var normalized = [];
+    for (var i = 0; i < list.length; i++) {
+        var source = sslCloneSource(list[i] || {});
+        source.id = source.id || sslCreateSourceId('source');
+        source.name = source.name || ('来源 ' + (i + 1));
+        source.type = source.type === 'volcengine_cdn' ? 'volcengine_cdn' : 'local_file';
+        source.enabled = source.enabled !== false;
+        source.config = source.config || {};
+        if (source.type === 'local_file') {
+            source.config.content = source.config.content || '';
+            source.config.domain_count = source.config.domain_count || 0;
+        } else {
+            source.config.access_key = source.config.access_key || '';
+            source.config.secret_key = source.config.secret_key || '';
+            source.config.has_secret_key = source.config.has_secret_key === true;
+            source.config.only_enabled = source.config.only_enabled !== false;
+        }
+        normalized.push(source);
+    }
+    if (!normalized.length) normalized.push(sslDefaultLocalSource());
+    return normalized;
+}
+
+function sslFindSource(sourceId) {
+    for (var i = 0; i < _sslDomainSources.length; i++) {
+        if (_sslDomainSources[i].id === sourceId) return _sslDomainSources[i];
+    }
+    return null;
+}
+
+function sslSetSelectedSource(sourceId) {
+    _sslSelectedSourceId = sourceId;
+    sslRenderSourcesList();
+    sslRenderSourceEditor();
+}
+
+function sslSourceTypeLabel(type) {
+    return type === 'volcengine_cdn' ? '火山引擎 CDN' : '本地文件';
+}
+
+function sslGetSourceMeta(source) {
+    if (source.type === 'volcengine_cdn') {
+        return source.config.only_enabled !== false ? '仅拉取启用域名' : '拉取全部域名';
+    }
+    var content = source.config.content || '';
+    var lines = content ? content.split(/\r?\n/) : [];
+    var count = 0;
+    for (var i = 0; i < lines.length; i++) {
+        var line = $.trim(lines[i]);
+        if (line && line.indexOf('#') !== 0) count += 1;
+    }
+    return '已填写 ' + count + ' 行';
+}
+
+function sslRenderSourcesList() {
+    var html = '';
+    if (!_sslDomainSources.length) {
+        $('#sources-list-container').html('<div class="ssl-source-editor-empty">暂无域名来源</div>');
+        return;
+    }
+
+    for (var i = 0; i < _sslDomainSources.length; i++) {
+        var source = _sslDomainSources[i];
+        var activeCls = source.id === _sslSelectedSourceId ? ' active' : '';
+        var statusCls = source.enabled ? ' enabled' : '';
+        var statusText = source.enabled ? '已启用' : '已停用';
+        html += '' +
+            '<div class="ssl-source-item' + activeCls + '" onclick="sslSetSelectedSource(\'' + sslEscapeHtml(source.id) + '\')">' +
+                '<div class="ssl-source-item-top">' +
+                    '<div>' +
+                        '<div class="ssl-source-item-name">' + sslEscapeHtml(source.name) + '</div>' +
+                        '<div class="ssl-source-item-type">' + sslEscapeHtml(sslSourceTypeLabel(source.type)) + '</div>' +
+                    '</div>' +
+                    '<span class="ssl-source-status-tag' + statusCls + '">' + statusText + '</span>' +
+                '</div>' +
+                '<div class="ssl-source-item-bottom" style="margin-top:10px;">' +
+                    '<div class="ssl-source-item-meta">' + sslEscapeHtml(sslGetSourceMeta(source)) + '</div>' +
+                    '<div class="ssl-source-item-actions">' +
+                        '<button class="btn-default" style="padding:4px 10px;" onclick="event.stopPropagation();sslToggleSourceEnabled(\'' + sslEscapeHtml(source.id) + '\')">' + (source.enabled ? '停用' : '启用') + '</button>' +
+                        '<button class="btn-danger" style="padding:4px 10px;" onclick="event.stopPropagation();sslDeleteSource(\'' + sslEscapeHtml(source.id) + '\')">删除</button>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+    }
+    $('#sources-list-container').html(html);
+}
+
+function sslRenderSourceEditor() {
+    var source = sslFindSource(_sslSelectedSourceId);
+    if (!source) {
+        $('#source-editor-container').html('<div class="ssl-source-editor-empty">请选择左侧来源进行编辑，或点击「新增来源」。</div>');
+        return;
+    }
+
+    var localActive = source.type === 'local_file' ? ' active' : '';
+    var volActive = source.type === 'volcengine_cdn' ? ' active' : '';
+    var localPanelActive = localActive;
+    var volPanelActive = volActive;
+    var secretPlaceholder = source.config.has_secret_key ? '已保存 SecretKey，如需修改请直接输入新的值' : '请输入火山引擎 SecretKey';
+
+    var html = '' +
+        '<div class="ssl-form">' +
+            '<div class="form-row">' +
+                '<label>来源名称</label>' +
+                '<input type="text" id="source-name" maxlength="40" value="' + sslEscapeHtml(source.name) + '" placeholder="用于区分不同来源实例">' +
+            '</div>' +
+            '<div class="form-row">' +
+                '<label>来源类型</label>' +
+                '<div class="ssl-source-type-tabs">' +
+                    '<span class="ssl-source-type-tab' + localActive + '" data-type="local_file">本地文件</span>' +
+                    '<span class="ssl-source-type-tab' + volActive + '" data-type="volcengine_cdn">火山引擎 CDN</span>' +
+                '</div>' +
+            '</div>' +
+            '<div class="form-row">' +
+                '<label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">' +
+                    '<input type="checkbox" id="source-enabled" ' + (source.enabled ? 'checked' : '') + '> 启用该来源' +
+                '</label>' +
+            '</div>' +
+            '<div class="ssl-source-type-panel' + localPanelActive + '" id="source-panel-local">' +
+                '<div class="form-row">' +
+                    '<label>域名列表</label>' +
+                    '<textarea id="source-local-content" placeholder="# 每行一个域名\nexample.com\nexample.com:8443">' + sslEscapeHtml(source.type === 'local_file' ? (source.config.content || '') : '') + '</textarea>' +
+                    '<div class="ssl-source-inline-tip">每行一个域名，以 # 开头的行为注释，支持自定义端口。</div>' +
+                '</div>' +
+            '</div>' +
+            '<div class="ssl-source-type-panel' + volPanelActive + '" id="source-panel-volcengine">' +
+                '<div class="form-row">' +
+                    '<label>AccessKey</label>' +
+                    '<input type="text" id="source-vol-access-key" value="' + sslEscapeHtml(source.type === 'volcengine_cdn' ? (source.config.access_key || '') : '') + '" placeholder="请输入火山引擎 AccessKey">' +
+                '</div>' +
+                '<div class="form-row">' +
+                    '<label>SecretKey <span class="tip">保存后不会回显明文</span></label>' +
+                    '<input type="text" id="source-vol-secret-key" value="" placeholder="' + sslEscapeHtml(secretPlaceholder) + '">' +
+                '</div>' +
+                '<div class="form-row">' +
+                    '<label style="font-weight:normal;display:flex;align-items:center;gap:6px;margin:0;">' +
+                        '<input type="checkbox" id="source-vol-only-enabled" ' + ((source.type === 'volcengine_cdn' ? source.config.only_enabled !== false : true) ? 'checked' : '') + '> 仅拉取启用域名' +
+                    '</label>' +
+                '</div>' +
+                '<div class="form-btns" style="margin-top:0;">' +
+                    '<button class="btn-default" onclick="sslTestCurrentVolcengine()">测试连接</button>' +
+                '</div>' +
+            '</div>' +
+            '<div class="form-btns">' +
+                '<button class="btn-green" onclick="sslSaveSources()">保存全部来源</button>' +
+                '<button class="btn-default" onclick="sslResetSelectedSource()">撤销当前修改</button>' +
+            '</div>' +
+        '</div>';
+
+    $('#source-editor-container').html(html);
+}
+
+function sslUpdateSelectedSourceFromForm() {
+    var source = sslFindSource(_sslSelectedSourceId);
+    if (!source) return;
+
+    var currentType = source.type;
+    var selectedType = $('.ssl-source-type-tab.active').data('type') || currentType;
+    source.name = $.trim($('#source-name').val() || '');
+    source.enabled = $('#source-enabled').is(':checked');
+
+    if (selectedType !== currentType) {
+        source.type = selectedType;
+        source.config = selectedType === 'volcengine_cdn' ? sslDefaultVolcengineSource().config : sslDefaultLocalSource().config;
+        sslRenderSourceEditor();
+        source = sslFindSource(_sslSelectedSourceId);
+    }
+
+    if (source.type === 'local_file') {
+        source.config.content = $('#source-local-content').val() || '';
+    } else {
+        source.config.access_key = $.trim($('#source-vol-access-key').val() || '');
+        var secretInput = $('#source-vol-secret-key').val() || '';
+        if (secretInput) {
+            source.config.secret_key = secretInput;
+            source.config.has_secret_key = true;
+        }
+        source.config.only_enabled = $('#source-vol-only-enabled').is(':checked');
+    }
+    sslRenderSourcesList();
+}
+
+function sslBuildSourcesPayload() {
+    var sources = [];
+    for (var i = 0; i < _sslDomainSources.length; i++) {
+        var source = sslCloneSource(_sslDomainSources[i]);
+        if (source.type === 'volcengine_cdn') {
+            source.config = {
+                access_key: $.trim(source.config.access_key || ''),
+                secret_key: source.config.secret_key || '',
+                has_secret_key: source.config.has_secret_key === true,
+                only_enabled: source.config.only_enabled !== false
+            };
+        } else {
+            source.config = {
+                content: source.config.content || ''
+            };
+        }
+        sources.push(source);
+    }
+    return JSON.stringify(sources);
+}
+
+function sslCollectBaseConfigPayload() {
+    return {
+        timeout: $('#cfg-timeout').val(),
+        warn_days: $('#cfg-warn-days').val(),
+        max_workers: $('#cfg-workers').val(),
+        dingtalk_enabled: $('#dt-enabled').is(':checked') ? 'true' : 'false',
+        dingtalk_webhook: $('#dt-webhook').val(),
+        dingtalk_secret: $('#dt-secret').val(),
+        domain_sources_json: sslBuildSourcesPayload()
+    };
+}
+
+function sslSaveConfigRequest(payload, callback, silent) {
+    sslApi('SaveConfig', payload, function(res) {
+        if (!silent) layer.msg(res.msg, {icon: res.status ? 1 : 2});
+        if (callback) callback(res);
+    });
+}
+
+function sslLoadResults() {
+    sslApi('GetResults', {}, function(res) {
+        if (res.status) sslRenderResults(res.data);
     });
 }
 
@@ -333,8 +591,6 @@ function sslRenderResults(data) {
     var s = data.summary;
     var results = data.results;
     _sslResultsCache = data;
-
-    // 汇总
     $('#check-summary').show();
     $('#status-filter').show();
     $('#btn-export-csv').show();
@@ -346,12 +602,11 @@ function sslRenderResults(data) {
     $('#s-error').text(s.error);
     $('#last-check-time').text('上次检查: ' + s.check_time);
 
-    if (!results || results.length === 0) {
+    if (!results || !results.length) {
         $('#results-container').html('<div class="ssl-empty"><div class="text">暂无数据</div></div>');
         return;
     }
 
-    // 按当前筛选条件过滤
     var filtered = results;
     if (_sslCurrentFilter !== 'all') {
         filtered = [];
@@ -360,19 +615,18 @@ function sslRenderResults(data) {
         }
     }
 
-    if (filtered.length === 0) {
+    if (!filtered.length) {
         $('#results-container').html('<div class="ssl-empty"><div class="text">没有符合筛选条件的记录</div></div>');
         return;
     }
 
-    // 表格
     var html = '<table class="ssl-table"><thead><tr>' +
         '<th>域名</th><th>状态</th><th>剩余天数</th>' +
         '<th>过期时间</th><th>备注</th><th>主体</th><th>颁发者</th>' +
         '</tr></thead><tbody>';
 
-    for (var i = 0; i < filtered.length; i++) {
-        var r = filtered[i];
+    for (var j = 0; j < filtered.length; j++) {
+        var r = filtered[j];
         var cls = '';
         if (r.status === '有效') cls = 'status-valid';
         else if (r.status === '即将过期') cls = 'status-expiring';
@@ -383,20 +637,32 @@ function sslRenderResults(data) {
         var daysLeft = (r.days_remaining !== null && r.days_remaining !== '') ? r.days_remaining : 'N/A';
 
         html += '<tr>' +
-            '<td class="domain-cell">' + r.domain + '</td>' +
-            '<td class="' + cls + '">' + r.status + '</td>' +
-            '<td>' + daysLeft + '</td>' +
-            '<td>' + expireDate + '</td>' +
-            '<td class="error-cell" title="' + (r.error || '') + '">' + (r.error || '-') + '</td>' +
-            '<td>' + (r.subject || 'N/A') + '</td>' +
-            '<td>' + (r.issuer || 'N/A') + '</td>' +
+            '<td class="domain-cell">' + sslEscapeHtml(r.domain) + '</td>' +
+            '<td class="' + cls + '">' + sslEscapeHtml(r.status) + '</td>' +
+            '<td>' + sslEscapeHtml(daysLeft) + '</td>' +
+            '<td>' + sslEscapeHtml(expireDate) + '</td>' +
+            '<td class="error-cell" title="' + sslEscapeHtml(r.error || '') + '">' + sslEscapeHtml(r.error || '-') + '</td>' +
+            '<td>' + sslEscapeHtml(r.subject || 'N/A') + '</td>' +
+            '<td>' + sslEscapeHtml(r.issuer || 'N/A') + '</td>' +
             '</tr>';
     }
     html += '</tbody></table>';
     $('#results-container').html(html);
 }
 
-// 筛选按钮点击
+function sslRunCheck() {
+    var loadIdx = layer.msg('正在检查证书，请稍候...', {icon: 16, time: 0, shade: 0.3});
+    sslApi('CheckAll', {}, function(res) {
+        layer.close(loadIdx);
+        if (res.status) {
+            sslRenderResults(res.data);
+            layer.msg('检查完成', {icon: 1});
+        } else {
+            layer.msg(res.msg, {icon: 2, time: 4000});
+        }
+    });
+}
+
 $('#status-filter').on('click', '.filter-btn', function() {
     $('#status-filter .filter-btn').removeClass('active');
     $(this).addClass('active');
@@ -404,7 +670,6 @@ $('#status-filter').on('click', '.filter-btn', function() {
     if (_sslResultsCache) sslRenderResults(_sslResultsCache);
 });
 
-// 点击域名或备注列复制内容
 $('#results-container').on('click', '.domain-cell, .error-cell', function() {
     var text = $(this).text().trim();
     if (!text || text === '-' || text === 'N/A') return;
@@ -417,7 +682,7 @@ $('#results-container').on('click', '.domain-cell, .error-cell', function() {
     try {
         document.execCommand('copy');
         layer.msg('已复制: ' + text, {icon: 1, time: 1500});
-    } catch(e) {
+    } catch (e) {
         layer.msg('复制失败', {icon: 2});
     }
     document.body.removeChild(textarea);
@@ -429,7 +694,6 @@ function sslExportCsv() {
         return;
     }
     var results = _sslResultsCache.results;
-    // 按当前筛选条件过滤
     if (_sslCurrentFilter !== 'all') {
         var filtered = [];
         for (var i = 0; i < results.length; i++) {
@@ -437,14 +701,13 @@ function sslExportCsv() {
         }
         results = filtered;
     }
-    if (results.length === 0) {
+    if (!results.length) {
         layer.msg('当前筛选条件下无数据可导出', {icon: 2});
         return;
     }
-    // 生成 CSV
     var csv = '域名,状态,剩余天数,过期时间,备注,主体,颁发者\n';
-    for (var i = 0; i < results.length; i++) {
-        var r = results[i];
+    for (var j = 0; j < results.length; j++) {
+        var r = results[j];
         var expireDate = r.valid_until ? r.valid_until.substring(0, 10) : '';
         var daysLeft = (r.days_remaining !== null && r.days_remaining !== '') ? r.days_remaining : '';
         csv += '"' + (r.domain || '') + '","' + (r.status || '') + '","' + daysLeft + '","' +
@@ -471,141 +734,144 @@ function sslClearResults() {
     $('#last-check-time').text('暂无检查记录');
 }
 
-// 页面加载时获取上次结果
-function sslLoadResults() {
-    sslApi('GetResults', {}, function(res) {
-        if (res.status) {
-            sslRenderResults(res.data);
-        }
+function sslLoadDomainSources() {
+    sslApi('GetConfig', {}, function(res) {
+        if (!res.status) return;
+        _sslConfigCache = res.data;
+        _sslDomainSources = sslNormalizeSources(res.data.domain_sources || []);
+        if (!sslFindSource(_sslSelectedSourceId)) _sslSelectedSourceId = _sslDomainSources[0].id;
+        sslRenderSourcesList();
+        sslRenderSourceEditor();
     });
 }
 
-// ============ Tab 2: 域名管理 ============
+function sslAddSource() {
+    var idx = layer.open({
+        type: 1,
+        title: '选择来源类型',
+        area: ['360px', '220px'],
+        content: '<div style="padding:20px;display:flex;flex-direction:column;gap:12px;">' +
+            '<button class="btn-green" onclick="sslConfirmAddSource(\'local_file\')" style="width:100%;">新增本地文件来源</button>' +
+            '<button class="btn-default" onclick="sslConfirmAddSource(\'volcengine_cdn\')" style="width:100%;">新增火山引擎来源</button>' +
+            '</div>'
+    });
+    window._sslAddSourceLayer = idx;
+}
 
-function sslLoadDomains() {
-    sslApi('GetDomains', {}, function(res) {
-        if (res.status) {
-            $('#domains-textarea').val(res.data.content);
+function sslConfirmAddSource(type) {
+    if (window._sslAddSourceLayer) layer.close(window._sslAddSourceLayer);
+    var source = type === 'volcengine_cdn' ? sslDefaultVolcengineSource() : sslDefaultLocalSource();
+    _sslDomainSources.push(source);
+    sslSetSelectedSource(source.id);
+}
+
+function sslCloneSelectedSource() {
+    var source = sslFindSource(_sslSelectedSourceId);
+    if (!source) {
+        layer.msg('请先选择一个来源', {icon: 2});
+        return;
+    }
+    sslUpdateSelectedSourceFromForm();
+    source = sslFindSource(_sslSelectedSourceId);
+    var cloned = sslCloneSource(source);
+    cloned.id = sslCreateSourceId(cloned.type === 'volcengine_cdn' ? 'volcengine' : 'local');
+    cloned.name = cloned.name + ' - 副本';
+    _sslDomainSources.push(cloned);
+    sslSetSelectedSource(cloned.id);
+}
+
+function sslToggleSourceEnabled(sourceId) {
+    var source = sslFindSource(sourceId);
+    if (!source) return;
+    source.enabled = !source.enabled;
+    sslRenderSourcesList();
+    if (sourceId === _sslSelectedSourceId) sslRenderSourceEditor();
+}
+
+function sslDeleteSource(sourceId) {
+    if (_sslDomainSources.length <= 1) {
+        layer.msg('至少需要保留一个来源', {icon: 2});
+        return;
+    }
+    layer.confirm('确认删除该来源吗？', {icon: 3, title: '提示'}, function(index) {
+        var next = [];
+        for (var i = 0; i < _sslDomainSources.length; i++) {
+            if (_sslDomainSources[i].id !== sourceId) next.push(_sslDomainSources[i]);
         }
+        _sslDomainSources = next;
+        if (_sslSelectedSourceId === sourceId) _sslSelectedSourceId = _sslDomainSources[0] ? _sslDomainSources[0].id : null;
+        sslRenderSourcesList();
+        sslRenderSourceEditor();
+        layer.close(index);
     });
 }
 
-function sslNormalizeDomainSource(source) {
-    return source === 'volcengine' ? 'volcengine' : 'local';
+function sslResetSelectedSource() {
+    if (!_sslConfigCache) {
+        sslLoadDomainSources();
+        return;
+    }
+    _sslDomainSources = sslNormalizeSources(_sslConfigCache.domain_sources || []);
+    if (!sslFindSource(_sslSelectedSourceId) && _sslDomainSources.length) {
+        _sslSelectedSourceId = _sslDomainSources[0].id;
+    }
+    sslRenderSourcesList();
+    sslRenderSourceEditor();
+    layer.msg('已恢复为上次加载的内容', {icon: 1});
 }
 
-function sslToggleSourcePanels(source) {
-    var normalized = sslNormalizeDomainSource(source);
-    $('.ssl-source-panel').removeClass('active');
-    $('#domain-source-' + normalized).addClass('active');
+function sslSaveSources() {
+    sslUpdateSelectedSourceFromForm();
+    var payload = sslCollectBaseConfigPayload();
+    sslSaveConfigRequest(payload, function(res) {
+        if (res.status) {
+            sslLoadDomainSources();
+            sslLoadConfig();
+        }
+    }, false);
 }
 
-function sslCollectBaseConfigPayload() {
+function sslBuildCurrentVolcenginePayload() {
+    sslUpdateSelectedSourceFromForm();
+    var source = sslFindSource(_sslSelectedSourceId);
+    if (!source || source.type !== 'volcengine_cdn') {
+        layer.msg('当前来源不是火山引擎类型', {icon: 2});
+        return null;
+    }
     return {
-        timeout: $('#cfg-timeout').val(),
-        warn_days: $('#cfg-warn-days').val(),
-        max_workers: $('#cfg-workers').val(),
-        domain_source: sslNormalizeDomainSource($('input[name="domain-source"]:checked').val()),
-        dingtalk_enabled: $('#dt-enabled').is(':checked') ? 'true' : 'false',
-        dingtalk_webhook: $('#dt-webhook').val(),
-        dingtalk_secret: $('#dt-secret').val()
+        source_id: source.id,
+        access_key: source.config.access_key || '',
+        secret_key: source.config.secret_key || '',
+        has_secret_key: source.config.has_secret_key ? 'true' : 'false',
+        only_enabled: source.config.only_enabled !== false ? 'true' : 'false'
     };
 }
 
-function sslCollectVolcengineConfigPayload() {
-    return $.extend({}, sslCollectBaseConfigPayload(), {
-        vol_access_key: $('#vol-access-key').val(),
-        vol_secret_key: $('#vol-secret-key').val(),
-        vol_only_enabled: $('#vol-only-enabled').is(':checked') ? 'true' : 'false'
-    });
-}
-
-function sslSaveConfigRequest(payload, callback, silent) {
-    sslApi('SaveConfig', payload, function(res) {
-        if (!silent) {
-            layer.msg(res.msg, {icon: res.status ? 1 : 2});
-        }
-        if (callback) callback(res);
-    });
-}
-
-function sslSaveSourceConfig(callback, silent) {
-    sslSaveConfigRequest(sslCollectVolcengineConfigPayload(), callback, silent);
-}
-
-function sslTestVolcengine() {
-    sslSaveSourceConfig(function(saveRes) {
-        if (!saveRes.status) return;
-        var loadIdx = layer.msg('正在验证火山引擎配置...', {icon: 16, time: 0, shade: 0.3});
-        sslApi('TestVolcengine', {
-            access_key: $('#vol-access-key').val(),
-            secret_key: $('#vol-secret-key').val()
-        }, function(res) {
-            layer.close(loadIdx);
-            layer.msg(res.msg, {icon: res.status ? 1 : 2, time: 3000});
-        });
-    }, true);
-}
-
-function sslPreviewVolcengineDomains() {
-    var loadIdx = layer.msg('正在拉取域名列表...', {icon: 16, time: 0, shade: 0.3});
-    sslApi('PreviewVolcengineDomains', {
-        access_key: $('#vol-access-key').val(),
-        secret_key: $('#vol-secret-key').val(),
-        only_enabled: $('#vol-only-enabled').is(':checked') ? 'true' : 'false'
-    }, function(res) {
+function sslTestCurrentVolcengine() {
+    var payload = sslBuildCurrentVolcenginePayload();
+    if (!payload) return;
+    var loadIdx = layer.msg('正在验证火山引擎配置...', {icon: 16, time: 0, shade: 0.3});
+    sslApi('TestVolcengine', payload, function(res) {
         layer.close(loadIdx);
-        if (!res.status) {
-            $('#vol-preview-box').show().text(res.msg);
-            layer.msg(res.msg, {icon: 2, time: 3000});
-            return;
-        }
-        var lines = ['共拉取 ' + res.data.total + ' 个域名'];
-        if (res.data.items && res.data.items.length) {
-            lines.push('');
-            lines.push(res.data.items.join('\n'));
-            if (res.data.total > res.data.items.length) {
-                lines.push('');
-                lines.push('仅展示前 ' + res.data.items.length + ' 条');
-            }
-        }
-        $('#vol-preview-box').show().text(lines.join('\n'));
-        layer.msg('预览完成', {icon: 1});
+        layer.msg(res.msg, {icon: res.status ? 1 : 2, time: 3000});
     });
 }
-
-function sslSaveDomains() {
-    var content = $('#domains-textarea').val();
-    sslApi('SaveDomains', {content: content}, function(res) {
-        layer.msg(res.msg, {icon: res.status ? 1 : 2});
-    });
-}
-
-// ============ Tab 3: 钉钉通知 ============
 
 function sslLoadConfig() {
     sslApi('GetConfig', {}, function(res) {
         if (!res.status) return;
         var cfg = res.data;
-        var source = sslNormalizeDomainSource(cfg.domain_source || 'local');
-        // 域名来源
-        $('input[name="domain-source"][value="' + source + '"]').prop('checked', true);
-        sslToggleSourcePanels(source);
-        // 本地/火山
-        $('#vol-access-key').val((cfg.volcengine && cfg.volcengine.access_key) || '');
-        $('#vol-access-key').attr('placeholder', '请输入火山引擎 AccessKey');
-        $('#vol-secret-key').val((cfg.volcengine && cfg.volcengine.secret_key) || '');
-        $('#vol-secret-key').attr('placeholder', '请输入火山引擎 SecretKey');
-        $('#vol-only-enabled').prop('checked', !cfg.volcengine || cfg.volcengine.only_enabled !== false);
-        // 钉钉
+        _sslConfigCache = cfg;
+        _sslDomainSources = sslNormalizeSources(cfg.domain_sources || []);
+        if (!sslFindSource(_sslSelectedSourceId) && _sslDomainSources.length) {
+            _sslSelectedSourceId = _sslDomainSources[0].id;
+        }
         $('#dt-enabled').prop('checked', cfg.dingtalk.enabled);
         $('#dt-webhook').val(cfg.dingtalk.webhook);
         $('#dt-secret').val(cfg.dingtalk.secret);
-        // 定时任务
         $('#cron-enabled').prop('checked', cfg.cron.enabled);
         var cronExpr = cfg.cron.cron_expression || '0 8 * * *';
         $('#cron-expression').val(cronExpr);
-        // 高亮匹配的快捷按钮，无匹配则选中自定义
         $('.cron-preset').removeClass('active');
         var matched = false;
         $('.cron-preset').each(function() {
@@ -620,10 +886,13 @@ function sslLoadConfig() {
         } else {
             $('#cron-custom-row').hide();
         }
-        // 高级设置
         $('#cfg-timeout').val(cfg.timeout);
         $('#cfg-warn-days').val(cfg.warn_days);
         $('#cfg-workers').val(cfg.max_workers);
+        if ($('#tab-domains').hasClass('active')) {
+            sslRenderSourcesList();
+            sslRenderSourceEditor();
+        }
     });
 }
 
@@ -642,9 +911,6 @@ function sslTestDingtalk() {
     }, true);
 }
 
-// ============ Tab 4: 定时任务 ============
-
-// 快捷设置点击
 $('.cron-preset').click(function() {
     $('.cron-preset').removeClass('active');
     $(this).addClass('active');
@@ -655,10 +921,6 @@ $('.cron-preset').click(function() {
         $('#cron-custom-row').hide();
         $('#cron-expression').val(cron);
     }
-});
-
-$('input[name="domain-source"]').change(function() {
-    sslToggleSourcePanels($(this).val());
 });
 
 function sslSaveCron() {
@@ -677,23 +939,45 @@ function sslSaveCron() {
     });
 }
 
-// ============ Tab 5: 高级设置 ============
-
 function sslSaveSettings() {
     sslSaveConfigRequest(sslCollectBaseConfigPayload(), null, false);
 }
 
-// ============ 初始化 ============
+$('#ssl-tabs span').click(function() {
+    var tab = $(this).data('tab');
+    $('#ssl-tabs span').removeClass('active');
+    $(this).addClass('active');
+    $('.tab-panel').removeClass('active');
+    $('#tab-' + tab).addClass('active');
+    if (tab === 'domains') {
+        sslLoadDomainSources();
+    }
+    if (tab === 'dingtalk' || tab === 'cron' || tab === 'settings') {
+        sslLoadConfig();
+    }
+});
+
+$('#source-editor-container').on('click', '.ssl-source-type-tab', function() {
+    $('.ssl-source-type-tab').removeClass('active');
+    $(this).addClass('active');
+    $('.ssl-source-type-panel').removeClass('active');
+    if ($(this).data('type') === 'volcengine_cdn') {
+        $('#source-panel-volcengine').addClass('active');
+    } else {
+        $('#source-panel-local').addClass('active');
+    }
+    sslUpdateSelectedSourceFromForm();
+});
+
+$('#source-editor-container').on('input change', 'input, textarea', function() {
+    sslUpdateSelectedSourceFromForm();
+});
 
 $(function() {
-    // 调整弹窗位置靠上
     try {
         var layero = $(window.frameElement).closest('.layui-layer');
-        if (layero.length) {
-            layero.css('top', '50px');
-        }
-    } catch(e) {}
-
+        if (layero.length) layero.css('top', '50px');
+    } catch (e) {}
     sslLoadResults();
     sslLoadConfig();
 });
